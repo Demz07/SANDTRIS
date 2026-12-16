@@ -1,0 +1,1212 @@
+:root {
+  --font-pixel: 'Press Start 2P', 'Courier New', ui-monospace, monospace;
+  --text-main: #f7f2e8;
+  --text-muted: #a69cc9;
+  --gold: #ffe07d;
+  --jade: #7ff0ad;
+  --ruby: #ff7a85;
+  --cobalt: #82c0ff;
+  --amethyst: #f0a3ff;
+
+  /* Breathing room between the sand well and the screen edge (phones).
+     Keeps the cabinet frame off the display edge so the cavern backdrop
+     stays visible around the board instead of the board filling the screen. */
+  --stage-gutter-x: clamp(12px, 3.6vw, 16px);
+  --stage-gutter-y: clamp(4px, 1vh, 8px);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  height: 100dvh;
+  overflow: hidden;
+  background: #070512;
+  color: var(--text-main);
+  font-family: var(--font-pixel);
+  touch-action: none;
+}
+
+canvas {
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+  display: block;
+}
+
+.bg-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  z-index: 0;
+  opacity: 0.96;
+  pointer-events: none;
+}
+
+/* Procedural 9-slice Pixel Panels */
+.px-panel {
+  border-style: solid;
+  border-width: 8px;
+  border-image-source: var(--px-panel);
+  border-image-slice: 4 fill;
+  border-image-width: 8px;
+  border-image-repeat: stretch;
+  image-rendering: pixelated;
+}
+
+.px-panel-dark {
+  border-style: solid;
+  border-width: 6px;
+  border-image-source: var(--px-panel-dark);
+  border-image-slice: 4 fill;
+  border-image-width: 6px;
+  border-image-repeat: stretch;
+  image-rendering: pixelated;
+}
+
+.px-well {
+  border-style: solid;
+  border-width: 8px;
+  border-image-source: var(--px-well);
+  border-image-slice: 4 fill;
+  border-image-width: 8px;
+  border-image-repeat: stretch;
+  image-rendering: pixelated;
+}
+
+/* Chunky 3D Engraved Procedural Pixel Buttons */
+.px-btn {
+  appearance: none;
+  background: transparent;
+  color: #16102b;
+  font-family: var(--font-pixel);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 5px 10px 9px;
+  cursor: pointer;
+  border-style: solid;
+  border-width: 8px;
+  border-image-source: var(--px-btn-default);
+  border-image-slice: 6 fill;
+  border-image-width: 8px;
+  border-image-repeat: stretch;
+  image-rendering: pixelated;
+  text-shadow: 0 1px 0 #9586d6;
+  filter: drop-shadow(0 3px 0 rgba(7, 5, 18, 0.7));
+  transition: transform 35ms steps(2), filter 35ms steps(2);
+  touch-action: none;
+}
+
+.px-btn > * {
+  transition: transform 35ms steps(2);
+}
+
+.px-btn:active,
+.px-btn.is-pressed {
+  border-image-source: var(--px-btn-default-pressed);
+  filter: drop-shadow(0 1px 0 rgba(7, 5, 18, 0.7));
+  transform: translateY(2px);
+}
+
+.px-btn:active > *,
+.px-btn.is-pressed > * {
+  transform: translateY(2px);
+}
+
+.px-btn-gold {
+  color: #3d2102;
+  text-shadow: 0 1px 0 #fff0a6;
+  border-image-source: var(--px-btn-gold);
+}
+.px-btn-gold:active,
+.px-btn-gold.is-pressed {
+  border-image-source: var(--px-btn-gold-pressed);
+}
+
+.px-btn-cyan {
+  color: #09204a;
+  text-shadow: 0 1px 0 #9cd4ff;
+  border-image-source: var(--px-btn-cyan);
+}
+.px-btn-cyan:active,
+.px-btn-cyan.is-pressed {
+  border-image-source: var(--px-btn-cyan-pressed);
+}
+
+.px-btn-ruby {
+  color: #3b0612;
+  text-shadow: 0 1px 0 #ff9aa6;
+  border-image-source: var(--px-btn-ruby);
+}
+.px-btn-ruby:active,
+.px-btn-ruby.is-pressed {
+  border-image-source: var(--px-btn-ruby-pressed);
+}
+
+.px-btn-jade {
+  color: #052b17;
+  text-shadow: 0 1px 0 #a3fac8;
+  border-image-source: var(--px-btn-jade);
+}
+.px-btn-jade:active,
+.px-btn-jade.is-pressed {
+  border-image-source: var(--px-btn-jade-pressed);
+}
+
+.px-btn-wide {
+  width: 100%;
+  padding: 8px 10px 12px;
+  font-size: 10px;
+  white-space: nowrap;
+  gap: 8px;
+}
+
+.px-btn-sm {
+  padding: 1px 1px 4px;
+  border-width: 6px;
+  border-image-width: 6px;
+  width: 34px;
+  height: 34px;
+}
+
+.px-btn-pause {
+  width: 100%;
+  height: 34px;
+}
+
+/* Mobile-First Full-Viewport Shell */
+.shell {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  max-width: 460px;
+  height: 100dvh;
+  margin: 0 auto;
+  padding: max(6px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right))
+    max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  gap: 6px;
+}
+
+/* Top HUD */
+.hud {
+  display: grid;
+  grid-template-columns: 52px minmax(0, 1fr) auto;
+  align-items: stretch;
+  gap: 4px;
+  padding: 4px;
+  /* Soft halo so the cabinet's top bar separates from the cavern backdrop. */
+  box-shadow: 0 6px 16px rgba(7, 5, 18, 0.7), 0 0 16px rgba(150, 135, 212, 0.22);
+}
+
+/* The HUD's recessed bays get the brighter panel so they stay readable. */
+.hud .mini-slot,
+.hud .stats-panel {
+  border-image-source: var(--px-panel-hud, var(--px-panel-dark));
+}
+
+.mini-slot {
+  appearance: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-family: var(--font-pixel);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 2px;
+  min-width: 50px;
+  cursor: pointer;
+}
+
+.mini-slot:active {
+  transform: translateY(1px);
+}
+
+.slot-label {
+  font-size: 6.5px;
+  color: #c3b8ea;
+  letter-spacing: 0.05em;
+  margin-bottom: 2px;
+}
+
+.mini-canvas {
+  width: 36px;
+  height: 36px;
+}
+
+.stats-panel {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 4px 6px;
+  gap: 3px;
+  min-width: 0;
+  overflow: visible;
+}
+
+.stat-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px;
+  min-width: 0;
+}
+
+.score-anchor {
+  position: relative;
+}
+
+.score-floats {
+  position: absolute;
+  right: 0;
+  top: -2px;
+  pointer-events: none;
+  overflow: visible;
+  z-index: 25;
+}
+
+.score-chip {
+  position: absolute;
+  right: 0;
+  top: 0;
+  font-size: 9px;
+  color: #fff6b8;
+  text-shadow: 2px 2px 0 #090712, 0 0 6px rgba(245, 182, 56, 0.85);
+  white-space: nowrap;
+  animation: score-chip-rise 0.9s cubic-bezier(0.2, 0.85, 0.35, 1) forwards;
+}
+
+.score-chip.is-combo {
+  font-size: 10px;
+  color: #ff9ca6;
+  text-shadow: 2px 2px 0 #090712, 0 0 8px rgba(255, 100, 130, 0.9);
+}
+
+@keyframes score-chip-rise {
+  0% {
+    opacity: 0;
+    transform: translateY(4px) scale(0.75);
+  }
+  18% {
+    opacity: 1;
+    transform: translateY(-6px) scale(1.18);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-28px) scale(0.95);
+  }
+}
+
+.stat-sub {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+}
+
+.stat-pill {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-width: 0;
+}
+
+.stat-pill:last-child {
+  align-items: flex-end;
+  flex-shrink: 0;
+}
+
+.stat-key {
+  font-size: 6px;
+  line-height: 1;
+  color: #c3b8ea;
+  white-space: nowrap;
+}
+
+.stat-num {
+  display: inline-block;
+  font-size: clamp(8px, 2.35vw, 9.5px);
+  line-height: 1.1;
+  color: var(--text-main);
+  text-shadow: 2px 2px 0 #090712;
+  transform-origin: right center;
+  white-space: nowrap;
+}
+
+.stat-gold {
+  color: var(--gold);
+  font-size: clamp(9.5px, 2.8vw, 12px);
+}
+
+.stat-jade {
+  color: var(--jade);
+}
+
+.stat-ruby {
+  color: var(--ruby);
+}
+
+.stat-num.is-popping {
+  animation: hud-score-pop 0.32s steps(6) forwards;
+}
+
+.stat-num.is-leveling {
+  animation: hud-level-pop 0.55s steps(6) forwards;
+}
+
+@keyframes hud-score-pop {
+  0% {
+    transform: scale(1);
+    color: #ffffff;
+    text-shadow: 0 0 10px #ffe07d, 2px 2px 0 #090712;
+  }
+  35% {
+    transform: scale(1.24);
+    color: #fff6b8;
+  }
+  100% {
+    transform: scale(1);
+    color: var(--gold);
+    text-shadow: 2px 2px 0 #090712;
+  }
+}
+
+@keyframes hud-level-pop {
+  0% {
+    transform: scale(1);
+    color: #ffffff;
+  }
+  35% {
+    transform: scale(1.38);
+    color: #f0a3ff;
+    text-shadow: 0 0 10px #7ff0ad, 2px 2px 0 #090712;
+  }
+  100% {
+    transform: scale(1);
+    color: var(--jade);
+  }
+}
+
+.combo-strip {
+  font-size: 6px;
+  line-height: 1.25;
+  text-align: center;
+  color: var(--cobalt);
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding-top: 3px;
+  border-top: 2px solid #241e3d;
+}
+
+.combo-strip.is-hot {
+  color: var(--gold);
+  text-shadow: 0 0 8px rgba(245, 182, 56, 0.7), 1px 1px 0 #090712;
+  animation: combo-bounce 0.36s ease-out;
+}
+
+.combo-strip.is-amethyst {
+  color: var(--amethyst);
+  text-shadow: 0 0 8px rgba(199, 84, 245, 0.8), 1px 1px 0 #090712;
+  animation: combo-bounce 0.42s ease-out;
+}
+
+@keyframes combo-bounce {
+  0% {
+    transform: scale(0.88);
+  }
+  45% {
+    transform: scale(1.12);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.right-hud {
+  display: flex;
+  align-items: stretch;
+  gap: 4px;
+}
+
+.util-btns {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 4px;
+}
+
+.util-audio-row {
+  display: flex;
+  gap: 4px;
+}
+
+/* Center Sand Well Stage */
+.stage-wrap {
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  /* Inset the well from the screen edge so the backdrop shows around it. */
+  padding: var(--stage-gutter-y) var(--stage-gutter-x);
+}
+
+.well-inner {
+  position: relative;
+  overflow: hidden;
+}
+
+.well-frame {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.65), 0 0 24px rgba(120, 74, 196, 0.25);
+  transition: box-shadow 140ms ease;
+}
+
+.well-frame.is-danger {
+  box-shadow: 0 0 26px rgba(255, 65, 88, 0.75), 0 12px 32px rgba(0, 0, 0, 0.7);
+}
+
+.well-frame.is-clearing {
+  box-shadow: 0 0 28px rgba(255, 224, 125, 0.65), 0 12px 32px rgba(0, 0, 0, 0.7);
+}
+
+.game-canvas {
+  display: block;
+  background: #080614;
+  touch-action: none;
+}
+
+/* Procedural Pixel Overlays */
+.overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 14px;
+  line-height: 1.5;
+  background: rgba(8, 5, 18, 0.8);
+}
+
+.overlay.hidden {
+  display: none;
+}
+
+.overlay-card {
+  width: 100%;
+  max-width: 296px;
+  padding: 14px 12px 14px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  text-align: center;
+  animation: card-pop-in 0.22s ease-out;
+}
+
+@keyframes card-pop-in {
+  0% {
+    opacity: 0;
+    transform: translateY(8px) scale(0.95);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.logo-canvas {
+  width: 210px;
+  height: auto;
+}
+
+.tagline {
+  margin: -4px 0 0;
+  font-size: 7.5px;
+  color: var(--gold);
+  letter-spacing: 0.08em;
+  text-shadow: 2px 2px 0 #090712;
+}
+
+.rule-box {
+  width: 100%;
+  padding: 10px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  text-align: left;
+}
+
+.rule-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 7px;
+  line-height: 1.5;
+  color: var(--text-main);
+}
+
+.rule-item strong {
+  color: var(--gold);
+  font-weight: normal;
+}
+
+.swatch {
+  flex: 0 0 10px;
+  width: 10px;
+  height: 10px;
+  box-shadow: inset -2px -2px 0 rgba(0, 0, 0, 0.35), inset 2px 2px 0 rgba(255, 255, 255, 0.35),
+    0 0 0 2px #090712;
+}
+
+.sw-ruby {
+  background: #e84556;
+}
+.sw-amber {
+  background: #f5b638;
+}
+.sw-jade {
+  background: #38c97e;
+}
+
+.gesture-hint {
+  margin: 0;
+  font-size: 6.5px;
+  color: var(--text-muted);
+  line-height: 1.5;
+}
+
+.overlay-title {
+  margin: 2px 0;
+  font-size: 14px;
+  letter-spacing: 0.06em;
+  text-shadow: 2px 2px 0 #090712;
+}
+
+.danger-text {
+  color: var(--ruby);
+}
+
+.new-best {
+  font-size: 8px;
+  line-height: 1.4;
+  color: var(--gold);
+  padding: 6px 10px;
+  background: #332308;
+  border: 2px solid var(--gold);
+  animation: combo-bounce 0.5s ease-out;
+}
+
+.new-best.hidden {
+  display: none;
+}
+
+.overlay-actions {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.summary-box {
+  width: 100%;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.summary-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  font-size: 8px;
+  line-height: 1.4;
+  color: var(--text-muted);
+}
+
+.summary-row strong {
+  font-size: 9.5px;
+  color: var(--text-main);
+  font-weight: normal;
+}
+
+/* Game-over summary: keep the score prominent without changing other overlays. */
+.gameover-card {
+  gap: 8px;
+  padding: 12px;
+}
+
+.gameover-card .overlay-title {
+  font-size: 14px;
+  letter-spacing: 0.08em;
+}
+
+.final-score-block {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 7px 4px;
+  border-top: 2px solid #4b3a69;
+  border-bottom: 2px solid #4b3a69;
+}
+
+.final-score-label {
+  color: var(--text-muted);
+  font-size: 7px;
+  letter-spacing: 0.08em;
+}
+
+.final-score-block strong {
+  color: var(--gold);
+  font-size: clamp(12px, 3.8vw, 18px);
+  font-weight: normal;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+  text-shadow: 2px 2px 0 #392009;
+}
+
+.gameover-card .summary-box {
+  gap: 6px;
+  padding: 8px 10px;
+}
+
+.gameover-card .summary-row strong {
+  font-size: 9px;
+}
+
+.gameover-card .new-best {
+  font-size: 7px;
+  padding: 4px 8px;
+}
+
+/* Ergonomic Mobile Bottom Control Deck */
+.controls {
+  display: grid;
+  grid-template-columns: 1.35fr 1fr;
+  gap: 8px;
+  padding: 6px;
+  align-items: center;
+}
+
+.dpad-group {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 5px;
+}
+
+.action-group {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 6px;
+}
+
+.ctrl-btn {
+  height: 58px;
+  padding: 2px 4px 6px;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.ctrl-action {
+  height: 58px;
+}
+
+.ctrl-key, .hold-key {
+  display: none;
+}
+
+.ctrl-tag {
+  font-size: 6.5px;
+  letter-spacing: 0.06em;
+}
+
+@media (max-height: 680px) {
+  .shell {
+    gap: 4px;
+    padding: 4px 6px max(4px, env(safe-area-inset-bottom));
+    /* Short screens keep a slimmer gap so the board stays playable. */
+    --stage-gutter-x: 10px;
+    --stage-gutter-y: 4px;
+  }
+  .mini-canvas {
+    width: 34px;
+    height: 34px;
+  }
+  .ctrl-btn,
+  .ctrl-action {
+    height: 46px;
+  }
+  .px-panel,
+  .px-well {
+    border-width: 6px;
+    border-image-width: 6px;
+  }
+}
+
+@media (min-width: 640px) {
+  .shell {
+    padding-top: 12px;
+    padding-bottom: 12px;
+    gap: 8px;
+  }
+  .ctrl-btn,
+  .ctrl-action {
+    height: 56px;
+  }
+}
+
+/* Procedural Loading & Falling-Block Intro Overlay */
+.intro-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #05030d;
+  opacity: 1;
+  transition: opacity 0.36s ease-out;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.intro-overlay.is-fading {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.intro-overlay.hidden {
+  display: none;
+}
+
+.intro-canvas {
+  width: min(100vw, 460px);
+  height: 100dvh;
+  max-height: 100dvh;
+  object-fit: contain;
+  display: block;
+  image-rendering: pixelated;
+}
+
+.audio-mixer {
+  width: 100%;
+  padding: 8px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.mixer-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.px-btn-xs {
+  flex: 0 0 auto;
+  width: 32px;
+  height: 32px;
+  padding: 1px 1px 4px;
+  border-width: 5px;
+  border-image-width: 5px;
+}
+
+.mixer-control {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.mixer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 7px;
+  letter-spacing: 0.06em;
+}
+
+.mixer-name {
+  color: var(--text-main);
+}
+
+.mixer-pct {
+  color: var(--gold);
+  font-variant-numeric: tabular-nums;
+}
+
+.mixer-pct.is-off {
+  color: var(--ruby);
+}
+
+/* Procedural Pixel-Art Volume Slider */
+.px-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 12px;
+  margin: 0;
+  border: 2px solid #090712;
+  outline: none;
+  cursor: pointer;
+  touch-action: pan-y;
+  background: linear-gradient(
+    to right,
+    var(--slider-fill, #f5b638) 0%,
+    var(--slider-fill, #f5b638) var(--val, 80%),
+    #1c1538 var(--val, 80%),
+    #1c1538 100%
+  );
+  box-shadow: inset 0 2px 0 rgba(0, 0, 0, 0.55), 0 1px 0 #4f4280;
+}
+
+.px-slider-gold {
+  --slider-fill: #f5b638;
+  --thumb-top: #fff2a6;
+  --thumb-face: #f5b638;
+  --thumb-shade: #995d08;
+}
+
+.px-slider-cyan {
+  --slider-fill: #3e8ef7;
+  --thumb-top: #a6d6ff;
+  --thumb-face: #3e8ef7;
+  --thumb-shade: #15438a;
+}
+
+.px-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 18px;
+  background: var(--thumb-face);
+  border: 2px solid #090712;
+  box-shadow: inset 0 2px 0 var(--thumb-top), inset 0 -3px 0 var(--thumb-shade);
+  cursor: pointer;
+}
+
+.px-slider::-moz-range-thumb {
+  width: 14px;
+  height: 18px;
+  background: var(--thumb-face);
+  border: 2px solid #090712;
+  border-radius: 0;
+  box-shadow: inset 0 2px 0 var(--thumb-top), inset 0 -3px 0 var(--thumb-shade);
+  cursor: pointer;
+}
+
+.px-slider::-moz-range-track {
+  height: 12px;
+  background: transparent;
+  border: none;
+}
+
+@media (max-width: 390px) {
+  .hud {
+    grid-template-columns: 46px minmax(0, 1fr) auto;
+    gap: 3px;
+  }
+  .mini-slot {
+    min-width: 44px;
+  }
+  .mini-canvas {
+    width: 32px;
+    height: 32px;
+  }
+  .px-btn-sm {
+    width: 32px;
+    height: 32px;
+    border-width: 5px;
+    border-image-width: 5px;
+  }
+  .px-btn-pause {
+    width: 100%;
+    height: 32px;
+  }
+  .util-audio-row {
+    gap: 3px;
+  }
+}
+
+
+/* Desktop Keyboard Guide UI (hidden on touch/mobile devices) */
+.desktop-keys,
+.hint-desktop {
+  display: none;
+}
+
+.dk-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 2px 4px 4px;
+  border-bottom: 2px solid #2d2352;
+}
+
+.dk-title {
+  font-size: 9px;
+  color: var(--gold);
+  letter-spacing: 0.08em;
+  text-shadow: 0 2px 0 #090617;
+}
+
+.dk-badge {
+  font-size: 6px;
+  color: #b5a7e6;
+  background: #140e2d;
+  border: 2px solid #3c2f6e;
+  padding: 3px 5px;
+  letter-spacing: 0.06em;
+}
+
+.dk-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 8px 9px;
+}
+
+.dk-section-label {
+  font-size: 7px;
+  color: #8f82bf;
+  letter-spacing: 0.1em;
+  padding-bottom: 4px;
+  border-bottom: 2px solid #1e163d;
+}
+
+.dk-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.dk-action {
+  font-size: 7px;
+  color: #ded6ff;
+  letter-spacing: 0.04em;
+}
+
+.dk-caps {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.px-keycap {
+  font-family: var(--font-pixel);
+  font-size: 7px;
+  line-height: 1;
+  min-width: 24px;
+  height: 22px;
+  padding: 0 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #f6f2ff;
+  background: #3d3170;
+  border: 2px solid #090617;
+  box-shadow:
+    inset 0 2px 0 #7968b8,
+    inset 0 -2px 0 #241b4a,
+    0 3px 0 #090617;
+  text-shadow: 0 1px 0 #120c29;
+  user-select: none;
+  transition: transform 40ms steps(2), box-shadow 40ms steps(2), background-color 40ms steps(2);
+}
+
+.px-keycap-wide {
+  min-width: 58px;
+  font-size: 6.5px;
+}
+
+.px-keycap-cyan {
+  color: #071d40;
+  background: #38a3ff;
+  box-shadow:
+    inset 0 2px 0 #9cd4ff,
+    inset 0 -2px 0 #1864bd,
+    0 3px 0 #090617;
+  text-shadow: 0 1px 0 #9cd4ff;
+}
+
+.px-keycap-ruby {
+  color: #fff2f4;
+  background: #e03448;
+  box-shadow:
+    inset 0 2px 0 #ff8fa0,
+    inset 0 -2px 0 #941527,
+    0 3px 0 #090617;
+  text-shadow: 0 1px 0 #590a16;
+}
+
+.px-keycap-gold {
+  color: #361d02;
+  background: #f2b22e;
+  box-shadow:
+    inset 0 2px 0 #fff0a6,
+    inset 0 -2px 0 #a8640b,
+    0 3px 0 #090617;
+  text-shadow: 0 1px 0 #fff0a6;
+}
+
+.px-keycap.is-active {
+  transform: translateY(2px);
+  background: #ffe07d;
+  color: #211202;
+  text-shadow: 0 1px 0 #ffffff;
+  box-shadow:
+    inset 0 2px 0 #ffffff,
+    inset 0 -1px 0 #c98614,
+    0 1px 0 #090617;
+}
+
+.dk-tip {
+  margin: 0;
+  text-align: center;
+  font-size: 6.5px;
+  color: #8f82bf;
+  letter-spacing: 0.05em;
+  line-height: 1.5;
+}
+
+/* Keep the mobile cabinet and control deck on larger screens as well. */
+@media (min-width: 640px) {
+  .bg-canvas {
+    /* The artwork is 144 by 240: keep its portrait proportions on wide screens. */
+    inset: 0 auto 0 50%;
+    width: min(100vw, 60dvh);
+    height: 100dvh;
+    transform: translateX(-50%);
+    opacity: 0.96;
+    -webkit-mask-image: linear-gradient(to right, transparent, #000 8%, #000 92%, transparent);
+    mask-image: linear-gradient(to right, transparent, #000 8%, #000 92%, transparent);
+  }
+
+  .shell {
+    max-width: 460px;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr) auto;
+  }
+}
+
+@media (min-width: 640px) and (hover: hover) and (pointer: fine) {
+  /* True desktop (mouse driven): the board keeps a slim margin so it never
+     touches the HUD or the control deck, but stays bigger than on touch
+     devices (phones AND tablets keep the wider stage gutter). */
+  .shell {
+    --stage-gutter-x: 10px;
+    --stage-gutter-y: 6px;
+  }
+
+  .hold-key {
+    display: inline;
+    color: #c6b8ef;
+    text-shadow: 0 -1px 0 #0a0718, 0 1px 0 #4b3d78;
+  }
+
+  .ctrl-key {
+    display: block;
+    color: #17112e;
+    font-family: var(--font-pixel);
+    font-size: 7px;
+    line-height: 1;
+    letter-spacing: 0;
+    text-shadow: 0 1px 0 #9586d6;
+    white-space: nowrap;
+  }
+
+  .px-btn-cyan .ctrl-key {
+    color: #09204a;
+    text-shadow: 0 1px 0 #9cd4ff;
+  }
+
+  .px-btn-ruby .ctrl-key {
+    color: #3b0612;
+    text-shadow: 0 1px 0 #ff9aa6;
+  }
+
+  .ctrl-action .ctrl-tag, .hint-touch {
+    display: none;
+  }
+
+  .hint-desktop {
+    display: inline;
+  }
+}
+
+.px-btn:focus-visible, .mini-slot:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 2px;
+}
+
+/* Use the hand throughout the site, including the intro, for mouse-like pointers. */
+@media (hover: hover) and (pointer: fine) {
+  html, body, body * {
+    cursor: var(--px-hand-cursor, pointer) !important;
+  }
+  .shell .px-slider::-webkit-slider-thumb {
+    cursor: var(--px-hand-cursor, pointer);
+  }
+  .shell .px-slider::-moz-range-thumb {
+    cursor: var(--px-hand-cursor, pointer);
+  }
+}
+
+/* The real cursor stays available as a fallback until pointer tracking starts. */
+.pixel-hand-cursor {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 2147483647;
+  width: 32px;
+  height: 32px;
+  pointer-events: none;
+  image-rendering: pixelated;
+  transform-origin: 14px 2px;
+  will-change: transform;
+}
+.pixel-hand-cursor[hidden] { display: none; }
+@media (hover: hover) and (pointer: fine) {
+  html.has-animated-cursor, html.has-animated-cursor body,
+  html.has-animated-cursor body * {
+    cursor: none !important;
+  }
+  html.has-animated-cursor .px-slider::-webkit-slider-thumb { cursor: none; }
+  html.has-animated-cursor .px-slider::-moz-range-thumb { cursor: none; }
+}

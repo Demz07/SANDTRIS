@@ -1,0 +1,384 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#070512" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="SANDTRIS" />
+    <link rel="manifest" href="manifest.webmanifest" />
+    <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png" />
+    <link rel="icon" type="image/png" sizes="64x64" href="icons/favicon-64.png" />
+    <link rel="apple-touch-icon" sizes="192x192" href="icons/icon-192.png" />
+    <title>SANDTRIS</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <canvas id="bg-canvas" class="bg-canvas" aria-hidden="true"></canvas>
+
+    <div id="intro-overlay" class="intro-overlay">
+      <canvas id="intro-canvas" class="intro-canvas" aria-label="SANDTRIS intro animation"></canvas>
+    </div>
+
+    <main class="shell">
+      <header class="hud px-panel">
+        <button
+          id="btn-hold"
+          aria-keyshortcuts="C"
+          class="mini-slot px-panel-dark"
+          type="button"
+          aria-label="Hold piece"
+          title="Hold piece (C / Shift)"
+        >
+          <span class="slot-label">HOLD <span class="hold-key" aria-hidden="true">C</span></span>
+          <canvas id="hold-canvas" class="mini-canvas"></canvas>
+        </button>
+
+        <div class="stats-panel px-panel-dark">
+          <div class="stat-row score-anchor">
+            <span class="stat-key">SCORE</span>
+            <span id="score-val" class="stat-num stat-gold">0</span>
+            <div id="score-floats" class="score-floats" aria-hidden="true"></div>
+          </div>
+          <div class="stat-sub">
+            <div class="stat-pill">
+              <span class="stat-key">BEST</span>
+              <span id="best-val" class="stat-num">0</span>
+            </div>
+            <div class="stat-pill">
+              <span class="stat-key">LVL</span>
+              <span id="level-val" class="stat-num stat-jade">1</span>
+            </div>
+          </div>
+          <div id="combo-badge" class="combo-strip" aria-live="polite">
+            BRIDGE L-TO-R
+          </div>
+        </div>
+
+        <div class="right-hud">
+          <div class="mini-slot px-panel-dark" aria-label="Next piece">
+            <span class="slot-label">NEXT</span>
+            <canvas id="next-canvas" class="mini-canvas"></canvas>
+          </div>
+          <div class="util-btns">
+            <div class="util-audio-row">
+              <button
+                id="btn-mute"
+                class="px-btn px-btn-sm"
+                type="button"
+                aria-label="Toggle sound effects"
+                title="Sound Effects (M)"
+              >
+                <span id="mute-icon" data-px-icon="soundOn" data-px-scale="2"></span>
+              </button>
+              <button
+                id="btn-music"
+                class="px-btn px-btn-sm"
+                type="button"
+                aria-label="Toggle background music"
+                title="Background Music (B)"
+              >
+                <span id="music-icon" data-px-icon="musicOn" data-px-scale="2"></span>
+              </button>
+            </div>
+            <button
+              id="btn-pause"
+              class="px-btn px-btn-sm px-btn-pause"
+              type="button"
+              aria-label="Pause game"
+              title="Pause (P)"
+            >
+              <span id="pause-icon" data-px-icon="pause" data-px-scale="2"></span>
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <section class="stage-wrap" id="stage-wrap">
+        <div class="well-frame px-well" id="well-frame">
+          <div class="well-inner">
+            <canvas id="game-canvas" class="game-canvas"></canvas>
+
+            <!-- Title Overlay -->
+            <div id="overlay-title" class="overlay">
+              <div class="overlay-card px-panel">
+                <canvas id="logo-canvas" class="logo-canvas" aria-label="SANDTRIS"></canvas>
+                <p class="tagline">SAND PHYSICS TETRIS</p>
+
+                <div class="rule-box px-panel-dark">
+                  <div class="rule-item">
+                    <span class="swatch sw-ruby"></span>
+                    <span>Blocks shatter into flowing sand</span>
+                  </div>
+                  <div class="rule-item">
+                    <span class="swatch sw-amber"></span>
+                    <span>Sort &amp; connect <strong>SAME COLOR</strong> piles</span>
+                  </div>
+                  <div class="rule-item">
+                    <span class="swatch sw-jade"></span>
+                    <span>Bridge <strong>LEFT TO RIGHT</strong> wall to clear!</span>
+                  </div>
+                </div>
+
+                <button id="btn-start" class="px-btn px-btn-gold px-btn-wide" type="button">
+                  <span data-px-icon="play" data-px-variant="gold" data-px-scale="2"></span>
+                  <span>PLAY</span>
+                </button>
+
+                <p class="gesture-hint">
+                  <span class="hint-touch">DRAG / TAP BOARD OR USE PAD</span>
+                  <span class="hint-desktop">ARROWS MOVE / ROTATE · SPACE DROP<br />C HOLD · P PAUSE · M / B AUDIO</span>
+                </p>
+              </div>
+            </div>
+
+            <!-- Pause Overlay -->
+            <div id="overlay-pause" class="overlay hidden">
+              <div class="overlay-card px-panel">
+                <h2 class="overlay-title">PAUSED</h2>
+                <div class="audio-mixer px-panel-dark">
+                  <div class="mixer-row">
+                    <button
+                      id="btn-pause-sfx"
+                      class="px-btn px-btn-xs"
+                      type="button"
+                      aria-label="Toggle sound effects"
+                    >
+                      <span id="pause-sfx-icon" data-px-icon="soundOn" data-px-scale="2"></span>
+                    </button>
+                    <div class="mixer-control">
+                      <div class="mixer-head">
+                        <span class="mixer-name">SFX</span>
+                        <span id="pause-sfx-label" class="mixer-pct">85%</span>
+                      </div>
+                      <input
+                        id="slider-sfx"
+                        class="px-slider px-slider-gold"
+                        type="range"
+                        min="0"
+                        max="100"
+                        step="5"
+                        value="85"
+                        aria-label="Sound effects volume"
+                      />
+                    </div>
+                  </div>
+                  <div class="mixer-row">
+                    <button
+                      id="btn-pause-bgm"
+                      class="px-btn px-btn-xs"
+                      type="button"
+                      aria-label="Toggle background music"
+                    >
+                      <span id="pause-bgm-icon" data-px-icon="musicOn" data-px-scale="2"></span>
+                    </button>
+                    <div class="mixer-control">
+                      <div class="mixer-head">
+                        <span class="mixer-name">BGM</span>
+                        <span id="pause-bgm-label" class="mixer-pct">75%</span>
+                      </div>
+                      <input
+                        id="slider-bgm"
+                        class="px-slider px-slider-cyan"
+                        type="range"
+                        min="0"
+                        max="100"
+                        step="5"
+                        value="75"
+                        aria-label="Background music volume"
+                      />
+                    </div>
+                  </div>
+                </div>
+                <div class="overlay-actions">
+                  <button id="btn-resume" class="px-btn px-btn-jade px-btn-wide" type="button">
+                    <span data-px-icon="play" data-px-variant="jade" data-px-scale="2"></span>
+                    <span>RESUME</span>
+                  </button>
+                  <button id="btn-restart-pause" class="px-btn px-btn-wide" type="button">
+                    <span data-px-icon="restart" data-px-variant="default" data-px-scale="2"></span>
+                    <span>RESTART</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Game Over Overlay -->
+            <div id="overlay-gameover" class="overlay hidden">
+              <div class="overlay-card gameover-card px-panel">
+                <h2 class="overlay-title danger-text">GAME OVER</h2>
+                <div id="new-best-tag" class="new-best hidden">NEW HIGH SCORE!</div>
+
+                <div class="final-score-block">
+                  <span class="final-score-label">FINAL SCORE</span>
+                  <strong id="final-score">0</strong>
+                </div>
+                <div class="summary-box px-panel-dark">
+                  <div class="summary-row">
+                    <span>BEST</span>
+                    <strong id="final-best">0</strong>
+                  </div>
+                  <div class="summary-row">
+                    <span>BRIDGES</span>
+                    <strong id="final-clears" class="stat-jade">0</strong>
+                  </div>
+                  <div class="summary-row">
+                    <span>MAX CHAIN</span>
+                    <strong id="final-combo" class="stat-ruby">1X</strong>
+                  </div>
+                </div>
+
+                <button id="btn-restart" class="px-btn px-btn-gold px-btn-wide" type="button">
+                  <span data-px-icon="restart" data-px-variant="gold" data-px-scale="2"></span>
+                  <span>PLAY AGAIN</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <footer class="controls px-panel" aria-label="Game controls">
+        <div class="dpad-group">
+          <button
+            id="btn-left"
+            aria-keyshortcuts="ArrowLeft A"
+            class="px-btn ctrl-btn"
+            type="button"
+            aria-label="Move Left"
+          >
+            <span data-px-icon="left" data-px-scale="2"></span>
+          </button>
+          <button
+            id="btn-soft-drop"
+            aria-keyshortcuts="ArrowDown S"
+            class="px-btn ctrl-btn"
+            type="button"
+            aria-label="Soft Drop"
+          >
+            <span data-px-icon="softDrop" data-px-scale="2"></span>
+          </button>
+          <button
+            id="btn-right"
+            aria-keyshortcuts="ArrowRight D"
+            class="px-btn ctrl-btn"
+            type="button"
+            aria-label="Move Right"
+          >
+            <span data-px-icon="right" data-px-scale="2"></span>
+          </button>
+        </div>
+
+        <div class="action-group">
+          <button
+            id="btn-rotate"
+            aria-keyshortcuts="ArrowUp W X"
+            class="px-btn px-btn-cyan ctrl-btn ctrl-action"
+            type="button"
+            aria-label="Rotate"
+          >
+            <span data-px-icon="rotate" data-px-variant="cyan" data-px-scale="2"></span>
+            <span class="ctrl-tag">ROT</span>
+            <span class="ctrl-key" aria-hidden="true">↑ ROT</span>
+          </button>
+          <button
+            id="btn-hard-drop"
+            aria-keyshortcuts="Space"
+            class="px-btn px-btn-ruby ctrl-btn ctrl-action"
+            type="button"
+            aria-label="Hard Drop"
+          >
+            <span data-px-icon="hardDrop" data-px-variant="ruby" data-px-scale="2"></span>
+            <span class="ctrl-tag">DROP</span>
+            <span class="ctrl-key" aria-hidden="true">SPACE</span>
+          </button>
+        </div>
+      </footer>
+
+      <aside id="desktop-keys" class="desktop-keys px-panel" aria-label="Keyboard controls">
+        <div class="dk-header">
+          <span class="dk-title">CONTROLS</span>
+          <span class="dk-badge">KEYS</span>
+        </div>
+
+        <div class="dk-section px-panel-dark">
+          <div class="dk-section-label">PLAY</div>
+          <div class="dk-row">
+            <span class="dk-action">MOVE</span>
+            <span class="dk-caps">
+              <kbd class="px-keycap" data-key-codes="ArrowLeft,KeyA">&#9664;</kbd>
+              <kbd class="px-keycap" data-key-codes="ArrowRight,KeyD">&#9654;</kbd>
+            </span>
+          </div>
+          <div class="dk-row">
+            <span class="dk-action">ROTATE</span>
+            <span class="dk-caps">
+              <kbd class="px-keycap px-keycap-cyan" data-key-codes="ArrowUp,KeyW,KeyX">&#9650;</kbd>
+            </span>
+          </div>
+          <div class="dk-row">
+            <span class="dk-action">ROT CCW</span>
+            <span class="dk-caps">
+              <kbd class="px-keycap px-keycap-cyan" data-key-codes="KeyZ">Z</kbd>
+            </span>
+          </div>
+          <div class="dk-row">
+            <span class="dk-action">SOFT DROP</span>
+            <span class="dk-caps">
+              <kbd class="px-keycap" data-key-codes="ArrowDown,KeyS">&#9660;</kbd>
+            </span>
+          </div>
+          <div class="dk-row">
+            <span class="dk-action">HARD DROP</span>
+            <span class="dk-caps">
+              <kbd class="px-keycap px-keycap-ruby px-keycap-wide" data-key-codes="Space">SPACE</kbd>
+            </span>
+          </div>
+          <div class="dk-row">
+            <span class="dk-action">HOLD</span>
+            <span class="dk-caps">
+              <kbd class="px-keycap px-keycap-gold" data-key-codes="KeyC,ShiftLeft,ShiftRight">C</kbd>
+            </span>
+          </div>
+        </div>
+
+        <div class="dk-section px-panel-dark">
+          <div class="dk-section-label">SYSTEM</div>
+          <div class="dk-row">
+            <span class="dk-action">PAUSE</span>
+            <span class="dk-caps">
+              <kbd class="px-keycap" data-key-codes="KeyP,Escape">P</kbd>
+            </span>
+          </div>
+          <div class="dk-row">
+            <span class="dk-action">SFX MUTE</span>
+            <span class="dk-caps">
+              <kbd class="px-keycap" data-key-codes="KeyM">M</kbd>
+            </span>
+          </div>
+          <div class="dk-row">
+            <span class="dk-action">BGM MUTE</span>
+            <span class="dk-caps">
+              <kbd class="px-keycap" data-key-codes="KeyB">B</kbd>
+            </span>
+          </div>
+        </div>
+
+        <p class="dk-tip">WASD &amp; SHIFT ALSO WORK</p>
+      </aside>
+    </main>
+
+    <script type="module" src="src/main.js"></script>
+  </body>
+</html>
