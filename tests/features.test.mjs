@@ -190,6 +190,51 @@ test('matched landings charge power and arm a color objective at the cap', () =>
   );
 });
 
+test('each meter fill randomly chooses a different target color when possible', () => {
+  const engine = blankEngine();
+  engine.activeColorCount = 4;
+  const originalRandom = Math.random;
+  const finishObjective = () => {
+    engine.powerMatchComplete = true;
+    assert.equal(engine._startPowerClear(), true);
+    engine.clearTimer = 0;
+    engine._finishPowerClear(0, false);
+  };
+  const assertTargetInPreviews = () => {
+    assert.ok(
+      [engine.nextPiece, engine.nextNextPiece].some(
+        (piece) => piece?.color === engine.powerTargetColor,
+      ),
+    );
+  };
+
+  try {
+    Math.random = () => 0;
+    engine._addPowerCharge(POWER_MAX);
+    assert.equal(engine.powerTargetColor, 1);
+    assertTargetInPreviews();
+    finishObjective();
+
+    Math.random = () => 0;
+    engine._addPowerCharge(POWER_MAX);
+    assert.equal(engine.powerTargetColor, 2);
+    assert.notEqual(engine.powerTargetColor, 1);
+    assertTargetInPreviews();
+    finishObjective();
+
+    Math.random = () => 0.999999;
+    engine._addPowerCharge(POWER_MAX);
+    assert.equal(engine.powerTargetColor, 4);
+    assert.notEqual(engine.powerTargetColor, 2);
+    assertTargetInPreviews();
+    finishObjective();
+    assert.equal(engine.lastPowerTargetColor, 4);
+    assert.equal(engine.powerTargetColor, 0);
+  } finally {
+    Math.random = originalRandom;
+  }
+});
+
 test('the target color stays available as previews advance and pieces are held', () => {
   const engine = blankEngine();
   engine._addPowerCharge(POWER_MAX);

@@ -242,6 +242,7 @@ async function checkLivePowerClear(browser) {
     engine.powerProgress = 0;
     engine.powerQueued = false;
     engine.powerTargetColor = 0;
+    engine.lastPowerTargetColor = 0;
     engine.powerMatchComplete = false;
     engine._addPowerCharge(100);
     engine.sandNeedsCheck = false;
