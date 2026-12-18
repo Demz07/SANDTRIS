@@ -1,4 +1,4 @@
-const CACHE_NAME = 'sandtris-pwa-v3';
+const CACHE_NAME = 'sandtris-pwa-v4';
 const PRECACHE_URLS = [
   './',
   './index.html',
@@ -14,6 +14,7 @@ const PRECACHE_URLS = [
   './src/handCursor.js',
   './src/intro.js',
   './src/introAudio.js',
+  './src/layout.js',
   './src/main.js',
   './src/music.js',
   './src/palette.js',

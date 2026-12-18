@@ -10,7 +10,9 @@ import {
   startProceduralLogo,
 } from './pixelUI.js';
 import { renderMiniPiece, SandRenderer } from './renderer.js';
-import { GRID_H, GRID_W, SandEngine } from './sandEngine.js';
+import { calculatePlayfieldSize } from './layout.js';
+import { SAND_COLORS } from './palette.js';
+import { GRID_H, GRID_W, POWER_MAX, SandEngine } from './sandEngine.js';
 
 const BEST_SCORE_KEY = 'sandtris_pixel_best_v1';
 const SFX_MUTE_KEY = 'sandtris_sfx_muted_v1';
@@ -27,6 +29,7 @@ const ui = {
   stageWrap: document.getElementById('stage-wrap'),
   wellFrame: document.getElementById('well-frame'),
   nextCanvas: document.getElementById('next-canvas'),
+  nextNextCanvas: document.getElementById('next-next-canvas'),
   holdCanvas: document.getElementById('hold-canvas'),
 
   scoreVal: document.getElementById('score-val'),
@@ -34,6 +37,10 @@ const ui = {
   bestVal: document.getElementById('best-val'),
   levelVal: document.getElementById('level-val'),
   comboBadge: document.getElementById('combo-badge'),
+  powerMeter: document.getElementById('power-meter'),
+  powerTrack: document.getElementById('power-track'),
+  powerFill: document.getElementById('power-fill'),
+  powerVal: document.getElementById('power-val'),
 
   overlayTitle: document.getElementById('overlay-title'),
   overlayPause: document.getElementById('overlay-pause'),
@@ -42,6 +49,8 @@ const ui = {
   finalScore: document.getElementById('final-score'),
   finalBest: document.getElementById('final-best'),
   finalClears: document.getElementById('final-clears'),
+  finalLargest: document.getElementById('final-largest'),
+  finalClutch: document.getElementById('final-clutch'),
   finalCombo: document.getElementById('final-combo'),
   newBestTag: document.getElementById('new-best-tag'),
 
@@ -92,6 +101,7 @@ let rolledScore = 0;
 let lastRenderedScore = -1;
 let lastDisplayedLevel = -1;
 let lastDisplayedBest = -1;
+let lastPowerDisplayed = -1;
 
 function loadBoolPref(key, fallback = false) {
   try {
@@ -204,37 +214,52 @@ const engine = new SandEngine({
   onLand: (isHard, matchedColor, pan) => {
     audio.playLand(isHard, matchedColor, pan);
     audio.playSandDrop(isHard, pan);
-    syncPreviews();
+    // The engine shifts its preview queue immediately after this callback.
+    setTimeout(syncPreviews, 0);
   },
   onSoftDropTick: (pan) => audio.playSoftDropTick(pan),
   onSandFlow: (movedGrains) => audio.updateSandFlow(movedGrains),
   onScoreGain: (amount, kind, combo) => {
-    if (kind === 'clear' || kind === 'combo') {
+    if (kind === 'clear' || kind === 'combo' || kind === 'power') {
       spawnScoreChip(amount, kind, combo);
       triggerClassAnimation(ui.scoreVal, 'is-popping');
     }
   },
-  onClearStart: (combo, count, streak) => {
-    audio.playClearStart(combo, count);
-    updateComboBanner(combo, count, streak);
+  onClearStart: (chain, count) => {
+    audio.playClearStart(chain, count);
+    updateComboBanner(chain, count);
     ui.wellFrame.classList.add('is-clearing');
   },
-  onClearBurst: (combo, count, meta = {}) => {
-    audio.playClearBurst(combo, count);
+  onClearBurst: (chain, count, meta = {}) => {
+    audio.playClearBurst(chain, count);
     ui.wellFrame.classList.remove('is-clearing');
     if (meta.isClutch) {
       showSpecialBanner('CLUTCH SAVE!', 'is-hot');
     } else if (meta.isMega) {
       showSpecialBanner('MEGA CLEAR!', 'is-amethyst');
-    } else if (meta.praise && (combo > 1 || (meta.streak || 0) >= 2)) {
-      const tag = (meta.streak || 0) >= 2 && meta.praise.length <= 9 ? `${meta.praise} X${meta.streak}` : meta.praise;
+    } else if (meta.praise && (chain > 1 || (meta.chain || 0) >= 2)) {
+      const tag = (meta.chain || 0) >= 2 && meta.praise.length <= 9 ? `${meta.praise} X${meta.chain}` : meta.praise;
       showSpecialBanner(tag, 'is-hot');
     }
   },
-  onStreakChange: () => {
+  onChainChange: () => {
     if (!specialBannerActive) {
       refreshIdleBanner();
     }
+  },
+  onPowerReady: () => {
+    showSpecialBanner('POWER READY!', 'is-amethyst');
+  },
+  onPowerClearStart: (count) => {
+    audio.playClearStart(4, count);
+    ui.wellFrame.classList.add('is-clearing');
+    showSpecialBanner('POWER CLEAR!', 'is-amethyst');
+  },
+  onPowerClearBurst: (count, meta = {}) => {
+    audio.playClearBurst(4, count);
+    ui.wellFrame.classList.remove('is-clearing');
+    showSpecialBanner(meta.isClutch ? 'CLUTCH POWER CLEAR!' : 'SCREEN CLEAR!', 'is-amethyst');
+    setTimeout(syncPreviews, 0);
   },
   onLevelUp: (level, unlockedColor) => {
     audio.playLevelUp(Boolean(unlockedColor));
@@ -302,14 +327,25 @@ let previousBestBeforeRun = 0;
 let announcedNewBestThisRun = false;
 
 function refreshIdleBanner() {
-  ui.comboBadge.classList.remove('is-hot', 'is-amethyst');
-  if (gameState === 'playing' && engine.streak >= 1 && engine.streakDropsLeft > 0) {
-    const pips = '*'.repeat(engine.streakDropsLeft) + '.'.repeat(Math.max(0, 3 - engine.streakDropsLeft));
-    ui.comboBadge.textContent = `STREAK X${engine.streak} [${pips}]`;
-    ui.comboBadge.classList.add('is-hot');
-  } else {
-    ui.comboBadge.textContent = 'BRIDGE L-TO-R';
+  const chainActive = gameState === 'playing' && engine.chain >= 1 && engine.chainDropsLeft > 0;
+  const hintActive = gameState === 'playing' && engine.nearBridgeColor > 0;
+  let text = 'BRIDGE L-TO-R';
+  let isHot = false;
+  let isAmethyst = false;
+
+  if (chainActive) {
+    const pips = '*'.repeat(engine.chainDropsLeft) + '.'.repeat(Math.max(0, 3 - engine.chainDropsLeft));
+    text = `CHAIN X${engine.chain} [${pips}]`;
+    isHot = true;
+  } else if (hintActive) {
+    const color = SAND_COLORS[engine.nearBridgeColor];
+    text = `NEAR ${color.name.toUpperCase()} ${Math.round(engine.nearBridgeSpan * 100)}%`;
+    isAmethyst = true;
   }
+
+  if (ui.comboBadge.textContent !== text) ui.comboBadge.textContent = text;
+  ui.comboBadge.classList.toggle('is-hot', isHot);
+  ui.comboBadge.classList.toggle('is-amethyst', isAmethyst);
 }
 
 function showSpecialBanner(text, cls = 'is-hot') {
@@ -325,21 +361,32 @@ function showSpecialBanner(text, cls = 'is-hot') {
   }, 2200);
 }
 
-function updateComboBanner(combo, grainCount, streak = 0) {
+function updateComboBanner(chain, grainCount) {
   const text =
-    combo >= 3
-      ? `MEGA CHAIN X${combo}!`
-      : combo === 2
+    chain >= 3
+      ? `CHAIN X${chain}!`
+      : chain === 2
         ? `CHAIN X2! +${grainCount}`
-        : streak >= 2
-          ? `STREAK X${streak}!`
-          : `CLEAR! +${grainCount}`;
+        : `CLEAR! +${grainCount}`;
   showSpecialBanner(text, 'is-hot');
 }
 
 function syncPreviews() {
   renderMiniPiece(ui.nextCanvas, engine.nextPiece, false);
+  renderMiniPiece(ui.nextNextCanvas, engine.nextNextPiece, true);
   renderMiniPiece(ui.holdCanvas, engine.holdPiece, !engine.canHold);
+}
+
+function syncPowerHud() {
+  const progress = Math.round(engine.powerProgress);
+  const ready = engine.powerProgress >= POWER_MAX;
+  if (progress !== lastPowerDisplayed) {
+    lastPowerDisplayed = progress;
+    ui.powerFill.style.width = `${progress}%`;
+    ui.powerVal.textContent = `${progress}%`;
+    ui.powerTrack.setAttribute('aria-valuenow', String(progress));
+  }
+  ui.powerMeter.classList.toggle('is-ready', ready);
 }
 
 function syncHud(dt = 0.016) {
@@ -376,6 +423,8 @@ function syncHud(dt = 0.016) {
   }
 
   ui.wellFrame.classList.toggle('is-danger', engine.hasDangerSand && gameState === 'playing');
+  if (!specialBannerActive) refreshIdleBanner();
+  syncPowerHud();
 }
 
 function setOverlays({ title = false, pause = false, gameover = false }) {
@@ -466,14 +515,16 @@ function enterGameOver() {
   ui.finalScore.textContent = engine.score.toLocaleString();
   ui.finalBest.textContent = bestScore.toLocaleString();
   ui.finalClears.textContent = String(engine.clears);
-  ui.finalCombo.textContent = `${Math.max(1, engine.bestCombo)}X`;
+  ui.finalLargest.textContent = String(engine.largestClear);
+  ui.finalClutch.textContent = String(engine.clutchSaves);
+  ui.finalCombo.textContent = `${Math.max(1, engine.bestChain)}X`;
   ui.newBestTag.classList.toggle('hidden', !beatHighScoreThisRun || engine.score === 0);
   setOverlays({ gameover: true });
 }
 
 function resizePlayfield() {
-  // Measure the stage CONTENT box: the stage carries a gutter (padding) that
-  // keeps the well off the screen edge, so the border box would overflow it.
+  // Measure the stage CONTENT box and the real frame borders. The pure helper
+  // keeps tiny/landscape viewports from being forced into an overflowing size.
   const stage = ui.stageWrap;
   const styles = getComputedStyle(stage);
   const padX =
@@ -482,17 +533,26 @@ function resizePlayfield() {
     (parseFloat(styles.paddingTop) || 0) + (parseFloat(styles.paddingBottom) || 0);
   const contentW = Math.max(0, stage.clientWidth - padX);
   const contentH = Math.max(0, stage.clientHeight - padY);
+  const frameStyles = getComputedStyle(ui.wellFrame);
+  const frameWidth =
+    (parseFloat(frameStyles.borderLeftWidth) || 0) +
+    (parseFloat(frameStyles.borderRightWidth) || 0);
+  const frameHeight =
+    (parseFloat(frameStyles.borderTopWidth) || 0) +
+    (parseFloat(frameStyles.borderBottomWidth) || 0);
+  const mobileScale = parseFloat(styles.getPropertyValue('--playfield-scale')) || 1;
+  const size = calculatePlayfieldSize({
+    contentWidth: contentW,
+    contentHeight: contentH,
+    frameWidth,
+    frameHeight,
+    gridWidth: GRID_W,
+    gridHeight: GRID_H,
+    scale: mobileScale,
+  });
 
-  const frameBorder = 16;
-  const availW = Math.max(120, contentW - frameBorder);
-  const availH = Math.max(216, contentH - frameBorder);
-
-  const scale = Math.min(availW / GRID_W, availH / GRID_H);
-  const targetW = Math.floor(GRID_W * scale);
-  const targetH = Math.floor(GRID_H * scale);
-
-  ui.gameCanvas.style.width = `${targetW}px`;
-  ui.gameCanvas.style.height = `${targetH}px`;
+  ui.gameCanvas.style.width = `${size.width}px`;
+  ui.gameCanvas.style.height = `${size.height}px`;
 }
 
 ui.btnStart.addEventListener('click', startNewGame);
@@ -540,10 +600,14 @@ if (typeof ResizeObserver !== 'undefined') {
   new ResizeObserver(resizePlayfield).observe(ui.stageWrap);
 }
 window.addEventListener('orientationchange', () => setTimeout(resizePlayfield, 120));
+const mobileLayoutQuery = window.matchMedia('(max-width: 639px)');
+mobileLayoutQuery.addEventListener?.('change', resizePlayfield);
 
 syncAudioButtons();
 ui.bestVal.textContent = bestScore.toLocaleString();
 syncPreviews();
+syncPowerHud();
+refreshIdleBanner();
 resizePlayfield();
 
 let introCompleted = false;

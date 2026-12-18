@@ -30,6 +30,18 @@ test('cancelled canvas gesture never rotates or drops', () => {
   assert.deepEqual(calls, [['soft', false]]);
 });
 
+test('button release belongs to the initiating pointer and fires only once', () => {
+  const { softDrop, calls, controller } = setup();
+  softDrop.emit('pointerdown', { pointerId: 1 });
+  softDrop.emit('pointerdown', { pointerId: 2 });
+  softDrop.emit('pointerup', { pointerId: 2 });
+  assert.deepEqual(calls, [['soft', true]]);
+  softDrop.emit('pointerup', { pointerId: 1 });
+  softDrop.emit('lostpointercapture', { pointerId: 1 });
+  assert.deepEqual(calls, [['soft', true], ['soft', false]]);
+  controller.stopAll();
+});
+
 test('keyboard activation of deck works without double-firing pointer clicks', () => {
   const { left, calls, controller } = setup();
   left.emit('click', { detail: 0 });
