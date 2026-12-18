@@ -515,6 +515,130 @@ async function checkPowerBlockAnimations(browser) {
   await page.close();
 }
 
+async function stageBridgeFlight(page, { target, source, initialProgress }) {
+  return page.evaluate(
+    ({ target, source, initialProgress }) => {
+      const engine = window.__sandtrisEngine;
+      const hud = window.__sandtrisHud;
+      const { width } = window.__sandtrisGrid;
+      engine.colorGrid.fill(0);
+      engine.shadeGrid.fill(0);
+      engine.freshGrid.fill(0);
+      engine.energyGrid.fill(0);
+      engine.clearMask.fill(0);
+      engine.powerProgress = initialProgress;
+      engine.powerQueued = false;
+      engine.powerMatchComplete = false;
+      engine.powerClearActive = false;
+      engine.powerTargetColor = target;
+      engine.lastPowerTargetColor = target;
+      engine.gameOver = false;
+      engine.clearTimer = 0;
+      engine.sandNeedsCheck = false;
+      engine.settleFrames = 0;
+      engine.activePiece = null;
+      hud.reset(initialProgress, target);
+      for (let y = 5; y <= 8; y++) {
+        for (let x = 0; x < width; x++) {
+          const index = y * width + x;
+          engine.colorGrid[index] = source;
+          engine.shadeGrid[index] = (x + y) % 4;
+        }
+      }
+      const triggered = engine.checkAndTriggerClears();
+      // Keep the normal clear animation from removing the source while this
+      // test inspects and awaits the cosmetic flight.
+      engine.clearTimer = 999;
+      const flight = hud.activeFlight;
+      return {
+        triggered,
+        expectedGrains: 4 * width,
+        progress: engine.powerProgress,
+        displayed: hud.progress,
+        grains: flight?.grains.length || 0,
+        colors: [...new Set((flight?.grains || []).map((grain) => grain.color))],
+        fillColor: flight?.event.fillColor || 0,
+        sourceColor: flight?.event.color || 0,
+        canvases: document.querySelectorAll('.hud-flight-canvas').length,
+      };
+    },
+    { target, source, initialProgress },
+  );
+}
+
+async function checkBridgePowerAnimations(browser) {
+  const { page, errors } = await openGame(
+    browser,
+    { width: 390, height: 844 },
+    { touch: true, instrumentEngine: true },
+  );
+  await page.click('#btn-start');
+
+  const first = await stageBridgeFlight(page, { target: 2, source: 1, initialProgress: 0 });
+  assert.equal(first.triggered, true);
+  assert.equal(first.progress, 25);
+  assert.equal(first.displayed, 0);
+  assert.equal(first.grains, first.expectedGrains);
+  assert.deepEqual(first.colors, [1], 'bridge particles retain the bridge sand color');
+  assert.equal(first.sourceColor, 1);
+  assert.equal(first.fillColor, 2, 'the HUD fill uses the target color instead');
+  assert.ok(first.canvases > 0, 'a bridge clear starts the HUD sand flight');
+  await page.waitForFunction(() =>
+    window.__sandtrisHud.progress === 25 &&
+    document.querySelector('#power-track').getAttribute('aria-valuenow') === '25' &&
+    document.querySelectorAll('.hud-flight-canvas').length === 0
+  );
+  const firstArrived = await page.evaluate(() => ({
+    fills: Array.from(document.querySelectorAll('.power-block')).map((block) =>
+      block.style.getPropertyValue('--block-fill'),
+    ),
+    color: document.querySelector('[data-power-block="0"]').style.getPropertyValue('--block-color'),
+  }));
+  assert.deepEqual(firstArrived.fills, ['100%', '0%', '0%', '0%']);
+  assert.equal(firstArrived.color, '#f5b638');
+
+  await restartGame(page);
+  const crossing = await stageBridgeFlight(page, { target: 3, source: 1, initialProgress: 5 });
+  assert.equal(crossing.progress, 30);
+  assert.equal(crossing.displayed, 5);
+  assert.equal(crossing.grains, crossing.expectedGrains);
+  assert.deepEqual(crossing.colors, [1]);
+  assert.equal(crossing.fillColor, 3);
+  await page.waitForFunction(() =>
+    window.__sandtrisHud.progress === 30 &&
+    document.querySelector('#power-track').getAttribute('aria-valuenow') === '30' &&
+    document.querySelectorAll('.hud-flight-canvas').length === 0
+  );
+  const crossingArrived = await page.evaluate(() => ({
+    fills: Array.from(document.querySelectorAll('.power-block')).map((block) =>
+      block.style.getPropertyValue('--block-fill'),
+    ),
+    colors: Array.from(document.querySelectorAll('.power-block')).map((block) =>
+      block.style.getPropertyValue('--block-color'),
+    ),
+  }));
+  assert.deepEqual(crossingArrived.fills, ['100%', '20%', '0%', '0%']);
+  assert.equal(crossingArrived.colors[0], '#38c97e');
+  assert.equal(crossingArrived.colors[1], '#38c97e');
+
+  await restartGame(page);
+  const inFlight = await stageBridgeFlight(page, { target: 2, source: 1, initialProgress: 0 });
+  assert.ok(inFlight.canvases > 0);
+  await restartGame(page);
+  const reset = await page.evaluate(() => ({
+    canvases: document.querySelectorAll('.hud-flight-canvas').length,
+    progress: window.__sandtrisHud.progress,
+    fills: Array.from(document.querySelectorAll('.power-block')).map((block) =>
+      block.style.getPropertyValue('--block-fill'),
+    ),
+  }));
+  assert.equal(reset.canvases, 0);
+  assert.equal(reset.progress, 0);
+  assert.ok(reset.fills.every((fill) => fill === '0%'));
+  assert.deepEqual(errors, []);
+  await page.close();
+}
+
 async function checkReducedMotionPowerBlock(browser) {
   const { page, errors } = await openGame(
     browser,
@@ -531,6 +655,25 @@ async function checkReducedMotionPowerBlock(browser) {
   assert.equal(
     await page.evaluate(() => matchMedia('(prefers-reduced-motion: reduce)').matches),
     true,
+  );
+
+  const bridge = await stageBridgeFlight(page, { target: 3, source: 1, initialProgress: 0 });
+  assert.equal(bridge.triggered, true);
+  assert.equal(bridge.progress, 25);
+  assert.equal(bridge.displayed, 25);
+  assert.equal(bridge.grains, 0);
+  assert.equal(bridge.canvases, 0);
+  assert.equal(
+    await page.locator('[data-power-block="0"]').evaluate((block) =>
+      block.style.getPropertyValue('--block-fill')
+    ),
+    '100%',
+  );
+  assert.equal(
+    await page.locator('[data-power-block="0"]').evaluate((block) =>
+      block.style.getPropertyValue('--block-color')
+    ),
+    '#38c97e',
   );
   assert.deepEqual(errors, []);
   await page.close();
@@ -552,6 +695,7 @@ async function checkReducedMotionPowerBlock(browser) {
     await checkTouchInput(browser);
     await checkLivePowerClear(browser);
     await checkPowerBlockAnimations(browser);
+    await checkBridgePowerAnimations(browser);
     await checkReducedMotionPowerBlock(browser);
     console.log('Browser responsive, input, power, and HUD animation checks passed.');
   } finally {

@@ -76,6 +76,7 @@ test('a correct matched landing emits a positioned +5 charge snapshot', () => {
   assert.equal(events.length, 1);
   assert.equal(events[0].source, 'match');
   assert.equal(events[0].color, 1);
+  assert.equal(events[0].fillColor, 1);
   assert.equal(events[0].amount, 5);
   assert.equal(events[0].previousProgress, 0);
   assert.equal(events[0].progress, 5);
@@ -85,6 +86,7 @@ test('a correct matched landing emits a positioned +5 charge snapshot', () => {
   assert.ok(events[0].y >= 0 && events[0].y <= GRID_H);
   assert.equal(events[0].cells.length, 4);
   assert.ok(events[0].cells.every((cell) => Number.isFinite(cell.x) && Number.isFinite(cell.y)));
+  assert.ok(events[0].cells.every((cell) => cell.color === 1 && !cell.grain));
 });
 
 test('wrong-color and unmatched landings emit no charge event', () => {
@@ -104,6 +106,8 @@ test('wrong-color and unmatched landings emit no charge event', () => {
 test('bridge charging retains its separate source and 25-point snapshot', () => {
   const events = [];
   const engine = blankEngine({ onPowerCharge: (event) => events.push(event) });
+  engine.powerTargetColor = 2;
+  engine.lastPowerTargetColor = 2;
   for (let y = 5; y <= 8; y++) {
     for (let x = 0; x < GRID_W; x++) engine.colorGrid[y * GRID_W + x] = 1;
   }
@@ -112,8 +116,36 @@ test('bridge charging retains its separate source and 25-point snapshot', () => 
   assert.equal(events.length, 1);
   assert.equal(events[0].source, 'bridge');
   assert.equal(events[0].color, 1);
+  assert.equal(events[0].fillColor, 2);
   assert.equal(events[0].amount, 25);
   assert.equal(events[0].progress, 25);
+  assert.equal(events[0].cells.length, 4 * GRID_W);
+  assert.ok(events[0].cells.every((cell) => cell.grain && cell.color === 1));
+  assert.ok(events[0].cells.every((cell) => Number.isFinite(cell.x) && Number.isFinite(cell.y)));
+  assert.ok(events[0].cells.every((cell) => Number.isFinite(cell.shade)));
+});
+
+test('bridge snapshots preserve every cleared source color', () => {
+  const events = [];
+  const engine = blankEngine({ onPowerCharge: (event) => events.push(event) });
+  engine.powerTargetColor = 3;
+  engine.lastPowerTargetColor = 3;
+  for (let x = 0; x < GRID_W; x++) {
+    for (const y of [5, 6]) engine.colorGrid[y * GRID_W + x] = 1;
+    for (const y of [8, 9]) engine.colorGrid[y * GRID_W + x] = 2;
+  }
+
+  assert.equal(engine.checkAndTriggerClears(), true);
+  assert.equal(events.length, 1);
+  assert.equal(events[0].cells.length, 4 * GRID_W);
+  assert.deepEqual([...new Set(events[0].cells.map((cell) => cell.color))].sort(), [1, 2]);
+  assert.equal(events[0].cells.filter((cell) => cell.color === 1).length, 2 * GRID_W);
+  assert.equal(events[0].cells.filter((cell) => cell.color === 2).length, 2 * GRID_W);
+  assert.equal(events[0].fillColor, 3);
+
+  // The queued visual snapshot must not change when the engine clears its board.
+  engine.colorGrid.fill(0);
+  assert.equal(events[0].cells.filter((cell) => cell.color === 2).length, 2 * GRID_W);
 });
 
 test('finishing a power clear notifies the HUD to cancel stale effects', () => {
