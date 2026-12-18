@@ -7,6 +7,7 @@ import {
   MACRO_COLS,
   MACRO_ROWS,
   POWER_CLEAR_BONUS,
+  POWER_MATCH_CHARGE,
   POWER_MAX,
   SandEngine,
 } from '../src/sandEngine.js';
@@ -38,6 +39,17 @@ function fillRows(engine, firstRow, lastRow, color = 1) {
       engine.colorGrid[y * GRID_W + x] = color;
     }
   }
+}
+
+function powerPiece(color) {
+  return {
+    shapeKey: 'O',
+    color,
+    seed: 1,
+    matrix: [[1, 1], [1, 1]],
+    x: 0,
+    y: GRID_H - 16,
+  };
 }
 
 test('the larger board has a two-piece preview queue that advances correctly', () => {
@@ -131,43 +143,102 @@ test('near-bridge hints do not combine separate same-color piles', () => {
   assert.notEqual(engine.nearBridgeAnchored, 3);
 });
 
-test('a full power meter clears the board once and resets for the next run', () => {
+test('a full power meter waits for a target-color matching landing', () => {
   const engine = blankEngine();
-  fillRows(engine, 10, 12, 3);
-  engine.powerProgress = POWER_MAX;
-  engine.powerQueued = true;
-  engine.update(0.05);
-  assert.equal(engine.powerClearActive, true);
-  assert.equal(engine.activePiece, null);
+  fillRows(engine, 100, 102, 3);
+  engine._addPowerCharge(POWER_MAX);
+  const target = engine.powerTargetColor;
+  assert.ok(target > 0);
+  assert.equal(engine.powerQueued, true);
+  assert.equal(engine.powerMatchComplete, false);
+  assert.ok([engine.nextPiece, engine.nextNextPiece].some((piece) => piece.color === target));
 
-  for (let i = 0; i < 20; i++) engine.update(0.05);
+  engine.update(0.05);
+  assert.equal(engine.powerClears, 0);
+  assert.equal(engine.powerClearActive, false);
+
+  engine.activePiece = powerPiece(target);
+  engine.ghostMatchesColor = true;
+  engine._lockActivePiece(true);
+  assert.equal(engine.powerMatchComplete, true);
+
+  for (let i = 0; i < 30 && engine.powerClears === 0; i++) engine.update(0.05);
   assert.equal(engine.powerClears, 1);
   assert.equal(engine.powerProgress, 0);
   assert.equal(engine.powerQueued, false);
+  assert.equal(engine.powerTargetColor, 0);
+  assert.equal(engine.powerMatchComplete, false);
   assert.ok(engine.activePiece);
   assert.ok(engine.colorGrid.every((value) => value === 0));
   assert.ok(engine.score >= POWER_CLEAR_BONUS);
 });
 
-test('matched landings charge power without advancing the meter past its cap', () => {
+test('matched landings charge power and arm a color objective at the cap', () => {
   const engine = blankEngine();
-  engine.activePiece = {
-    shapeKey: 'O',
-    color: 1,
-    seed: 1,
-    matrix: [[1, 1], [1, 1]],
-    x: 0,
-    y: GRID_H - 16,
-  };
+  assert.equal(POWER_MATCH_CHARGE, 5);
+  engine.activePiece = powerPiece(1);
   engine.ghostMatchesColor = true;
   engine._lockActivePiece(true);
-  assert.equal(engine.powerProgress, 5);
+  assert.equal(engine.powerProgress, POWER_MATCH_CHARGE);
   engine._addPowerCharge(POWER_MAX);
   assert.equal(engine.powerProgress, POWER_MAX);
   assert.equal(engine.powerQueued, true);
+  assert.ok(engine.powerTargetColor > 0);
+  assert.equal(engine.powerMatchComplete, false);
+  assert.ok(
+    [engine.nextPiece, engine.nextNextPiece].some((piece) => piece.color === engine.powerTargetColor),
+  );
 });
 
-test('a queued power clear waits for a normal clear and preserves run state', () => {
+test('the target color stays available as previews advance and pieces are held', () => {
+  const engine = blankEngine();
+  engine._addPowerCharge(POWER_MAX);
+  const target = engine.powerTargetColor;
+  const other = target === 1 ? 2 : 1;
+
+  engine.nextPiece = spec(powerPiece(target));
+  engine.nextNextPiece = spec(powerPiece(other));
+  engine.activePiece = null;
+  engine._spawnNextPiece();
+  assert.equal(engine.activePiece.color, target);
+  assert.ok(
+    [engine.nextPiece, engine.nextNextPiece].some((piece) => piece?.color === target),
+  );
+
+  engine.activePiece = powerPiece(other);
+  engine.holdPiece = spec(powerPiece(target));
+  engine.nextPiece = spec(powerPiece(other));
+  engine.nextNextPiece = spec(powerPiece(other));
+  engine.canHold = true;
+  assert.equal(engine.hold(), true);
+  assert.equal(engine.activePiece.color, target);
+  assert.equal(engine.nextNextPiece.color, target);
+});
+
+test('wrong colors and unmatched target landings leave power armed', () => {
+  const engine = blankEngine();
+  engine._addPowerCharge(POWER_MAX);
+  const target = engine.powerTargetColor;
+  const wrong = target === 1 ? 2 : 1;
+
+  engine.activePiece = powerPiece(wrong);
+  engine.ghostMatchesColor = true;
+  engine._lockActivePiece(true);
+  assert.equal(engine.powerMatchComplete, false);
+  assert.equal(engine.powerProgress, POWER_MAX);
+  assert.equal(engine.powerTargetColor, target);
+  assert.ok([engine.nextPiece, engine.nextNextPiece].some((piece) => piece.color === target));
+
+  engine.activePiece = powerPiece(target);
+  engine.ghostMatchesColor = false;
+  engine._lockActivePiece(true);
+  assert.equal(engine.powerMatchComplete, false);
+  assert.equal(engine.powerProgress, POWER_MAX);
+  assert.equal(engine.powerTargetColor, target);
+  assert.ok([engine.nextPiece, engine.nextNextPiece].some((piece) => piece.color === target));
+});
+
+test('a completed color match waits for a normal clear and preserves run state', () => {
   const engine = blankEngine();
   fillRows(engine, 5, 8, 1);
   for (let y = 11; y < 14; y++) {
@@ -184,8 +255,13 @@ test('a queued power clear waits for a normal clear and preserves run state', ()
   assert.equal(engine.checkAndTriggerClears(), true);
   assert.equal(engine.powerProgress, POWER_MAX);
   assert.equal(engine.powerQueued, true);
+  assert.ok(engine.powerTargetColor > 0);
+  assert.equal(engine.powerMatchComplete, false);
   const scoreBeforePower = engine.score;
 
+  for (let i = 0; i < 5; i++) engine.update(0.05);
+  assert.equal(engine.powerClears, 0);
+  assert.equal(engine._completePowerMatch(), true);
   for (let i = 0; i < 30 && engine.powerClears === 0; i++) engine.update(0.05);
   assert.equal(engine.powerClears, 1);
   assert.equal(engine.powerProgress, 0);

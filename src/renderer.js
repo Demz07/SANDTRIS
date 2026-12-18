@@ -310,14 +310,15 @@ export class SandRenderer {
       if (ly < 0 && ry < 0) continue;
       const isActiveColor = piece && piece.color === colorId;
       const isHint = engine.nearBridgeColor === colorId;
-      const isNearBridge = isHint || (engine.colorMaxSpan && engine.colorMaxSpan[colorId] >= 0.55);
+      const isPowerTarget = engine.powerQueued && engine.powerTargetColor === colorId;
+      const isNearBridge = isHint || isPowerTarget || (engine.colorMaxSpan && engine.colorMaxSpan[colorId] >= 0.55);
       const colorHex =
         isActiveColor || isNearBridge
-          ? pulse > 0.5 || isHint
+          ? pulse > 0.5 || isHint || isPowerTarget
             ? '#ffffff'
             : SAND_COLORS[colorId].glow
           : SAND_COLORS[colorId].shades[0];
-      const pipW = isActiveColor || isHint ? 6 : isNearBridge ? 5 : 3;
+      const pipW = isActiveColor || isHint || isPowerTarget ? 6 : isNearBridge ? 5 : 3;
       const pipH = isNearBridge ? 4 * S : 3 * S;
 
       if (ly >= 0) {
@@ -407,7 +408,7 @@ export class SandRenderer {
   }
 }
 
-export function renderMiniPiece(canvas, spec, dimmed = false) {
+export function renderMiniPiece(canvas, spec, dimmed = false, highlighted = false) {
   if (!canvas) return;
   const size = 28;
   if (canvas.width !== size || canvas.height !== size) {
@@ -445,7 +446,7 @@ export function renderMiniPiece(canvas, spec, dimmed = false) {
   const offsetX = Math.floor((size - spanW) / 2);
   const offsetY = Math.floor((size - spanH) / 2);
 
-  ctx.globalAlpha = dimmed ? 0.45 : 1;
+  ctx.globalAlpha = dimmed && !highlighted ? 0.45 : 1;
 
   for (let y = minY; y <= maxY; y++) {
     for (let x = minX; x <= maxX; x++) {
@@ -459,12 +460,17 @@ export function renderMiniPiece(canvas, spec, dimmed = false) {
           let shade = hash & 3;
           if (gx === 0 || gy === 0) shade = 0;
           else if (gx === blockPx - 1 || gy === blockPx - 1) shade = 3;
-          ctx.fillStyle = colorInfo.shades[shade];
+          ctx.fillStyle = highlighted ? colorInfo.glow : colorInfo.shades[shade];
           ctx.fillRect(bx + gx, by + gy, 1, 1);
         }
       }
     }
   }
 
+  if (highlighted) {
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(offsetX - 1, offsetY - 1, spanW + 2, spanH + 2);
+  }
   ctx.globalAlpha = 1;
 }

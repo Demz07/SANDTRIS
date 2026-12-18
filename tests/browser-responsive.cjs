@@ -30,7 +30,7 @@ async function openGame(browser, viewport, { touch = false, instrumentEngine = f
     // Test-only instrumentation; production source is not changed.
     await page.route('**/src/main.js', async (route) => {
       const response = await route.fetch();
-      const body = `${await response.text()}\nwindow.__sandtrisEngine = engine;\n`;
+      const body = `${await response.text()}\nwindow.__sandtrisEngine = engine;\nwindow.__sandtrisGrid = { width: GRID_W, height: GRID_H };\n`;
       await route.fulfill({ response, body });
     });
   }
@@ -239,17 +239,77 @@ async function checkLivePowerClear(browser) {
     engine.activePiece = null;
     engine.gameOver = false;
     engine.clearTimer = 0;
-    engine.powerProgress = 100;
-    engine.powerQueued = true;
+    engine.powerProgress = 0;
+    engine.powerQueued = false;
+    engine.powerTargetColor = 0;
+    engine.powerMatchComplete = false;
+    engine._addPowerCharge(100);
     engine.sandNeedsCheck = false;
     engine._updateWallIndicators();
   });
+  await page.waitForFunction(() => {
+    const engine = window.__sandtrisEngine;
+    return (
+      engine.powerQueued &&
+      engine.powerTargetColor > 0 &&
+      document.querySelector('#power-val').textContent.startsWith('MATCH')
+    );
+  });
+  const armed = await page.evaluate(() => ({
+    clears: window.__sandtrisEngine.powerClears,
+    target: window.__sandtrisEngine.powerTargetColor,
+    hud: document.querySelector('#power-val').textContent,
+    aria: document.querySelector('#power-track').getAttribute('aria-valuetext'),
+  }));
+  assert.equal(armed.clears, 0);
+  assert.ok(armed.target > 0);
+  assert.match(armed.hud, /^MATCH /);
+  assert.match(armed.aria, /Match/);
+  await page.waitForTimeout(100);
+  assert.equal(await page.evaluate(() => window.__sandtrisEngine.powerClears), 0);
+
+  await page.evaluate(() => {
+    const engine = window.__sandtrisEngine;
+    const { width, height } = window.__sandtrisGrid;
+    const target = engine.powerTargetColor;
+    engine.colorGrid.fill(0);
+    engine.shadeGrid.fill(0);
+    engine.freshGrid.fill(0);
+    engine.energyGrid.fill(0);
+    engine.clearMask.fill(0);
+    for (let y = height - 8; y < height; y++) {
+      for (let x = 40; x < 56; x++) {
+        const index = y * width + x;
+        engine.colorGrid[index] = target;
+        engine.shadeGrid[index] = 1;
+      }
+    }
+    engine.activePiece = {
+      shapeKey: 'O',
+      color: target,
+      seed: 1,
+      matrix: [[1, 1], [1, 1]],
+      x: 40,
+      y: height - 32,
+    };
+    engine.gameOver = false;
+    engine.clearTimer = 0;
+    engine.sandNeedsCheck = false;
+    engine.settleFrames = 0;
+    engine._updateGhost();
+    engine._updateWallIndicators();
+  });
+  assert.equal(await page.evaluate(() => window.__sandtrisEngine.ghostMatchesColor), true);
+  await page.tap('#btn-hard-drop');
+  await page.waitForFunction(() => window.__sandtrisEngine.powerMatchComplete);
   await page.waitForFunction(() => window.__sandtrisEngine.powerClears === 1);
   const result = await page.evaluate(() => {
     const engine = window.__sandtrisEngine;
     return {
       remaining: engine.colorGrid.reduce((count, value) => count + (value ? 1 : 0), 0),
       power: engine.powerProgress,
+      target: engine.powerTargetColor,
+      matchComplete: engine.powerMatchComplete,
       hud: document.querySelector('#power-track').getAttribute('aria-valuenow'),
       score: engine.score,
       active: Boolean(engine.activePiece),
@@ -257,6 +317,8 @@ async function checkLivePowerClear(browser) {
   });
   assert.equal(result.remaining, 0);
   assert.equal(result.power, 0);
+  assert.equal(result.target, 0);
+  assert.equal(result.matchComplete, false);
   assert.equal(result.hud, '0');
   assert.ok(result.score >= 500);
   assert.equal(result.active, true);

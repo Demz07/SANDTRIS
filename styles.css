@@ -473,6 +473,32 @@ canvas {
   color: var(--cobalt);
 }
 
+.power-meter.is-armed .power-meter-head {
+  justify-content: flex-end;
+}
+
+.power-meter.is-armed .power-meter-head .stat-key {
+  display: none;
+}
+
+.power-val.is-target {
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--cobalt);
+  font-size: clamp(5.5px, 1.6vw, 6px);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.power-meter.is-match-complete .power-fill {
+  background: var(--jade);
+  box-shadow: 0 0 8px rgba(127, 240, 173, 0.9);
+}
+
+.power-meter.is-match-complete .power-val {
+  color: var(--jade);
+}
+
 @keyframes power-ready-pulse {
   from { opacity: 0.65; }
   to { opacity: 1; }
