@@ -1231,9 +1231,12 @@ export class SandEngine {
     }
 
     let count = 0;
+    const targetColor = this.powerTargetColor;
     this.clearMask.fill(0);
     for (let i = 0; i < this.colorGrid.length; i++) {
-      if (this.colorGrid[i] !== 0) {
+      // Power clear is color-selective: remove only the current target and
+      // leave every other color in the game canvas.
+      if (this.colorGrid[i] === targetColor) {
         this.clearMask[i] = 1;
         count += 1;
       }
@@ -1246,10 +1249,10 @@ export class SandEngine {
     this.clearGrainCount = count;
     this.clearCentroidX = GRID_W / 2;
     this.clearCentroidY = GRID_H / 2;
-    this.clearDominantColor = this.activePiece?.color || this.clearDominantColor || 1;
+    this.clearDominantColor = targetColor;
     this.powerClearWasClutch = this.hasDangerSand || this.dangerRatio > 0.12;
-    // A power clear is a true screen clear: the current piece is replaced after
-    // the animation, while the score, level, hold, and preview queues remain intact.
+    // The current piece is replaced after the animation, while the score,
+    // level, hold, and preview queues remain intact. Other settled colors stay.
     this.activePiece = null;
     this.pendingDropClearCheck = false;
     this.softDropping = false;
@@ -1280,9 +1283,13 @@ export class SandEngine {
     this.hasDangerSand = false;
     this.sandNeedsCheck = true;
     this.settleFrames = 0;
+    // Target-only clearing can leave other colors above the danger line.
+    // Refresh the board-derived state instead of assuming the canvas is empty.
+    this._updateWallIndicators();
+    this._analyzeBoardState();
+    this._checkDanger(0, 0);
     this.callbacks.onScoreGain?.(POWER_CLEAR_BONUS, 'power', 1);
     this.callbacks.onPowerClearBurst?.(removed, { isClutch });
-    this._updateWallIndicators();
     this._spawnNextPiece();
   }
 

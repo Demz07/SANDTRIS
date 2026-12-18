@@ -341,8 +341,63 @@ test('a completed color match waits for a normal clear and preserves run state',
   assert.notEqual(engine.nextPiece, next);
   assert.notEqual(engine.nextNextPiece, nextNext);
   assert.ok(engine.score > scoreBeforePower);
-  assert.ok(engine.colorGrid.every((value) => value === 0));
+  assert.ok(
+    engine.colorGrid.every((value) => value === 0 || value !== engine.lastPowerTargetColor),
+  );
   assert.ok(engine.activePiece);
+});
+
+test('power clear removes only the target color and preserves other sand', () => {
+  const engine = blankEngine();
+  const target = 2;
+  const targetCells = [
+    [10, GRID_H - 10],
+    [11, GRID_H - 10],
+    [12, GRID_H - 10],
+  ];
+  const otherCells = [
+    [20, GRID_H - 10, 1],
+    [21, GRID_H - 10, 3],
+    [22, GRID_H - 11, 1],
+  ];
+  engine.powerTargetColor = target;
+  engine.lastPowerTargetColor = target;
+  engine.powerProgress = POWER_MAX;
+  engine.powerQueued = true;
+  engine.powerMatchComplete = true;
+  engine.activePiece = null;
+
+  for (const [x, y] of targetCells) {
+    const index = y * GRID_W + x;
+    engine.colorGrid[index] = target;
+    engine.shadeGrid[index] = 1;
+  }
+  for (const [x, y, color] of otherCells) {
+    const index = y * GRID_W + x;
+    engine.colorGrid[index] = color;
+    engine.shadeGrid[index] = 2;
+  }
+  engine._analyzeBoardState();
+
+  assert.equal(engine._startPowerClear(), true);
+  assert.equal(engine.clearGrainCount, targetCells.length);
+  assert.equal(engine.clearMask.reduce((sum, value) => sum + value, 0), targetCells.length);
+  for (const [x, y] of targetCells) assert.equal(engine.clearMask[y * GRID_W + x], 1);
+  for (const [x, y] of otherCells) assert.equal(engine.clearMask[y * GRID_W + x], 0);
+
+  engine._finishClear();
+  assert.equal(engine.powerClears, 1);
+  assert.equal(engine.powerProgress, 0);
+  assert.equal(engine.powerTargetColor, 0);
+  assert.ok(engine.score >= POWER_CLEAR_BONUS);
+  for (const [x, y] of targetCells) assert.equal(engine.colorGrid[y * GRID_W + x], 0);
+  for (const [x, y, color] of otherCells) {
+    assert.equal(engine.colorGrid[y * GRID_W + x], color);
+  }
+  assert.equal(
+    engine.colorGrid.reduce((count, value) => count + (value ? 1 : 0), 0),
+    otherCells.length,
+  );
 });
 
 test('piece controls remain locked while a clear animation is running', () => {
