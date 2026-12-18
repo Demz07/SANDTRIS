@@ -247,8 +247,14 @@ const engine = new SandEngine({
       refreshIdleBanner();
     }
   },
-  onPowerReady: () => {
-    showSpecialBanner('POWER READY!', 'is-amethyst');
+  onPowerReady: (color) => {
+    const colorInfo = SAND_COLORS[color];
+    showSpecialBanner(colorInfo ? `MATCH ${colorInfo.name.toUpperCase()}!` : 'POWER LOCKED!', 'is-amethyst');
+    setTimeout(syncPreviews, 0);
+  },
+  onPowerMatch: () => {
+    showSpecialBanner('POWER CLEAR READY!', 'is-amethyst');
+    setTimeout(syncPreviews, 0);
   },
   onPowerClearStart: (count) => {
     audio.playClearStart(4, count);
@@ -326,14 +332,24 @@ let specialBannerActive = false;
 let previousBestBeforeRun = 0;
 let announcedNewBestThisRun = false;
 
+function powerColorLabel(color) {
+  return SAND_COLORS[color]?.name.toUpperCase() || 'COLOR';
+}
+
 function refreshIdleBanner() {
   const chainActive = gameState === 'playing' && engine.chain >= 1 && engine.chainDropsLeft > 0;
   const hintActive = gameState === 'playing' && engine.nearBridgeColor > 0;
+  const powerArmed = gameState === 'playing' && engine.powerQueued && engine.powerTargetColor > 0;
   let text = 'BRIDGE L-TO-R';
   let isHot = false;
   let isAmethyst = false;
 
-  if (chainActive) {
+  if (powerArmed) {
+    text = engine.powerMatchComplete
+      ? 'POWER CLEAR READY!'
+      : `MATCH ${powerColorLabel(engine.powerTargetColor)}`;
+    isAmethyst = true;
+  } else if (chainActive) {
     const pips = '*'.repeat(engine.chainDropsLeft) + '.'.repeat(Math.max(0, 3 - engine.chainDropsLeft));
     text = `CHAIN X${engine.chain} [${pips}]`;
     isHot = true;
@@ -372,21 +388,52 @@ function updateComboBanner(chain, grainCount) {
 }
 
 function syncPreviews() {
-  renderMiniPiece(ui.nextCanvas, engine.nextPiece, false);
-  renderMiniPiece(ui.nextNextCanvas, engine.nextNextPiece, true);
-  renderMiniPiece(ui.holdCanvas, engine.holdPiece, !engine.canHold);
+  const targetColor = engine.powerQueued ? engine.powerTargetColor : 0;
+  renderMiniPiece(ui.nextCanvas, engine.nextPiece, false, engine.nextPiece?.color === targetColor);
+  renderMiniPiece(
+    ui.nextNextCanvas,
+    engine.nextNextPiece,
+    true,
+    engine.nextNextPiece?.color === targetColor,
+  );
+  renderMiniPiece(
+    ui.holdCanvas,
+    engine.holdPiece,
+    !engine.canHold,
+    engine.holdPiece?.color === targetColor,
+  );
 }
 
 function syncPowerHud() {
   const progress = Math.round(engine.powerProgress);
   const ready = engine.powerProgress >= POWER_MAX;
-  if (progress !== lastPowerDisplayed) {
+  const armed = engine.powerQueued && engine.powerTargetColor > 0;
+  const targetText = armed
+    ? engine.powerMatchComplete
+      ? 'READY!'
+      : `MATCH ${powerColorLabel(engine.powerTargetColor)}`
+    : `${progress}%`;
+  if (progress !== lastPowerDisplayed || targetText !== ui.powerVal.textContent) {
     lastPowerDisplayed = progress;
     ui.powerFill.style.width = `${progress}%`;
-    ui.powerVal.textContent = `${progress}%`;
+    ui.powerVal.textContent = targetText;
     ui.powerTrack.setAttribute('aria-valuenow', String(progress));
   }
+  ui.powerVal.classList.toggle('is-target', armed);
   ui.powerMeter.classList.toggle('is-ready', ready);
+  ui.powerMeter.classList.toggle('is-armed', armed);
+  ui.powerMeter.classList.toggle('is-match-complete', armed && engine.powerMatchComplete);
+  ui.powerTrack.setAttribute(
+    'aria-valuetext',
+    armed
+      ? engine.powerMatchComplete
+        ? 'Power clear ready'
+        : `Match ${powerColorLabel(engine.powerTargetColor)} to clear the screen`
+      : `${progress}%`,
+  );
+  ui.powerMeter.title = armed
+    ? `Match ${powerColorLabel(engine.powerTargetColor)} on a matching pile to activate the screen clear`
+    : 'Charge with matched landings and wall-to-wall bridge clears';
 }
 
 function syncHud(dt = 0.016) {

@@ -170,6 +170,8 @@ export class SandEngine {
     this.powerClears = 0;
     this.powerProgress = 0;
     this.powerQueued = false;
+    this.powerTargetColor = 0;
+    this.powerMatchComplete = false;
     this.powerClearActive = false;
     this.powerClearWasClutch = false;
     this.clearKind = null;
@@ -527,6 +529,7 @@ export class SandEngine {
     this.pieceAge = 0;
     this.canHold = true;
     this._updateGhost();
+    this._ensurePowerTargetAvailable();
   }
 
   _triggerGameOver() {
@@ -691,6 +694,7 @@ export class SandEngine {
     this.lockTimer = 0;
     this.lockResets = 0;
     this._updateGhost();
+    this._ensurePowerTargetAvailable();
     this.callbacks.onHold?.();
     return true;
   }
@@ -865,9 +869,17 @@ export class SandEngine {
       }
     }
 
+    const powerMatch =
+      this.powerQueued &&
+      !this.powerMatchComplete &&
+      this.powerTargetColor === piece.color &&
+      matchedColor &&
+      blockCount > 0 &&
+      !overflowedTop;
     if (matchedColor && blockCount > 0) {
       this._addPowerCharge(POWER_MATCH_CHARGE);
     }
+    if (powerMatch) this._completePowerMatch();
 
     if (this.pendingDropClearCheck) {
       this._consumeUnmatchedDropForChain();
@@ -1087,18 +1099,62 @@ export class SandEngine {
     return false;
   }
 
+  _selectPowerTarget() {
+    // Prefer the second preview: after the next piece spawns, this color is
+    // still visible in the queue and the player can plan the required match.
+    const candidates = [this.nextNextPiece, this.nextPiece, this.activePiece, this.holdPiece];
+    const target = candidates.find(
+      (piece) => piece && piece.color >= 1 && piece.color <= this.activeColorCount,
+    );
+    this.powerTargetColor = target?.color || 1;
+    this.powerMatchComplete = false;
+    this._ensurePowerTargetAvailable();
+  }
+
+  _ensurePowerTargetAvailable() {
+    if (!this.powerQueued || !this.powerTargetColor || this.powerMatchComplete || this.gameOver) return;
+    const inPreviews = [this.nextPiece, this.nextNextPiece].some(
+      (piece) => piece?.color === this.powerTargetColor,
+    );
+    if (inPreviews) return;
+
+    // A missed target piece must not make the objective impossible. Replace
+    // the second preview with a valid target-colored piece when necessary.
+    const spec = this._rollPiece();
+    spec.color = this.powerTargetColor;
+    if (!this.nextPiece) this.nextPiece = spec;
+    else if (!this.nextNextPiece) this.nextNextPiece = spec;
+    else this.nextNextPiece = spec;
+  }
+
+  _completePowerMatch() {
+    if (!this.powerQueued || !this.powerTargetColor || this.powerMatchComplete) return false;
+    this.powerMatchComplete = true;
+    this.callbacks.onPowerMatch?.(this.powerTargetColor);
+    return true;
+  }
+
   _addPowerCharge(amount) {
     if (this.gameOver || this.powerClearActive || amount <= 0) return;
     const wasReady = this.powerProgress >= POWER_MAX;
     this.powerProgress = Math.min(POWER_MAX, this.powerProgress + amount);
     if (!wasReady && this.powerProgress >= POWER_MAX) {
       this.powerQueued = true;
-      this.callbacks.onPowerReady?.();
+      this._selectPowerTarget();
+      this.callbacks.onPowerReady?.(this.powerTargetColor);
     }
   }
 
   _startPowerClear() {
-    if (this.gameOver || this.clearTimer > 0 || !this.powerQueued) return false;
+    if (
+      this.gameOver ||
+      this.clearTimer > 0 ||
+      !this.powerQueued ||
+      !this.powerTargetColor ||
+      !this.powerMatchComplete
+    ) {
+      return false;
+    }
 
     let count = 0;
     this.clearMask.fill(0);
@@ -1132,6 +1188,8 @@ export class SandEngine {
   _finishPowerClear(removed, isClutch) {
     this.powerProgress = 0;
     this.powerQueued = false;
+    this.powerTargetColor = 0;
+    this.powerMatchComplete = false;
     this.powerClearActive = false;
     this.clearKind = null;
     this.powerClears += 1;
@@ -1496,8 +1554,9 @@ export class SandEngine {
       }
     }
 
-    // A full meter waits for any normal clear animation, then takes over.
-    if (this.powerQueued && this.clearTimer <= 0) {
+    // A full meter arms a color objective. Only a successful target match
+    // releases the screen clear, and any normal clear animation finishes first.
+    if (this.powerQueued && this.powerMatchComplete && this.clearTimer <= 0) {
       this._startPowerClear();
     }
 
