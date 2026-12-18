@@ -1,0 +1,268 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  CLEAR_DURATION,
+  GRID_H,
+  GRID_W,
+  MACRO_COLS,
+  MACRO_ROWS,
+  POWER_CLEAR_BONUS,
+  POWER_MAX,
+  SandEngine,
+} from '../src/sandEngine.js';
+import { calculatePlayfieldSize } from '../src/layout.js';
+
+const spec = (piece) => ({
+  shapeKey: piece.shapeKey,
+  color: piece.color,
+  seed: piece.seed,
+});
+
+function blankEngine() {
+  const engine = new SandEngine();
+  engine.colorGrid.fill(0);
+  engine.shadeGrid.fill(0);
+  engine.freshGrid.fill(0);
+  engine.energyGrid.fill(0);
+  engine.clearMask.fill(0);
+  engine.activePiece = null;
+  engine.gameOver = false;
+  engine.clearTimer = 0;
+  engine.sandNeedsCheck = false;
+  return engine;
+}
+
+function fillRows(engine, firstRow, lastRow, color = 1) {
+  for (let y = firstRow; y <= lastRow; y++) {
+    for (let x = 0; x < GRID_W; x++) {
+      engine.colorGrid[y * GRID_W + x] = color;
+    }
+  }
+}
+
+test('the larger board has a two-piece preview queue that advances correctly', () => {
+  assert.equal(MACRO_COLS, 13);
+  assert.equal(MACRO_ROWS, 23);
+  assert.equal(GRID_W, 104);
+  assert.equal(GRID_H, 184);
+
+  const engine = new SandEngine();
+  const firstNext = spec(engine.nextPiece);
+  const secondNext = spec(engine.nextNextPiece);
+  engine.hardDrop();
+  assert.deepEqual(spec(engine.activePiece), firstNext);
+  assert.deepEqual(spec(engine.nextPiece), secondNext);
+  assert.ok(engine.nextNextPiece);
+});
+
+test('a bridge clear starts one chain and charges the power meter', () => {
+  const engine = blankEngine();
+  fillRows(engine, 5, 8);
+  assert.equal(engine.checkAndTriggerClears(), true);
+  assert.equal(engine.chain, 1);
+  assert.equal(engine.chainDropsLeft, 3);
+  assert.equal(engine.powerProgress, 25);
+  assert.equal(engine.clearKind, 'bridge');
+
+  engine._finishClear();
+  assert.equal(engine.clears, 1);
+  assert.equal(engine.largestClear, GRID_W * 4);
+  assert.ok(engine.score > 0);
+});
+
+test('right-only, middle, and left-only components do not count as wall-to-wall bridges', () => {
+  for (const [name, firstX, lastX] of [
+    ['right', GRID_W - 24, GRID_W - 1],
+    ['middle', 40, 63],
+    ['left', 0, 23],
+  ]) {
+    const engine = blankEngine();
+    for (let y = 5; y < 12; y++) {
+      for (let x = firstX; x <= lastX; x++) {
+        engine.colorGrid[y * GRID_W + x] = 1;
+      }
+    }
+    assert.equal(engine.checkAndTriggerClears(), false, name);
+    assert.equal(engine.chain, 0, name);
+    assert.ok(engine.clearMask.every((value) => value === 0), name);
+  }
+});
+
+test('an unmatched drop expires the chain after its visible window', () => {
+  const engine = blankEngine();
+  engine.chain = 2;
+  engine.chainDropsLeft = 1;
+  engine.pendingDropClearCheck = true;
+  engine._consumeUnmatchedDropForChain();
+  assert.equal(engine.chain, 0);
+  assert.equal(engine.chainDropsLeft, 0);
+});
+
+test('fall speed does not depend on score', () => {
+  const engine = new SandEngine();
+  engine.piecesDropped = 50;
+  engine.score = 0;
+  const speed = engine.getFallSpeed();
+  engine.score = 1_000_000_000;
+  assert.equal(engine.getFallSpeed(), speed);
+  engine.piecesDropped = 180;
+  assert.ok(engine.getFallSpeed() > speed);
+});
+
+test('near-bridge analysis exposes a visible color hint', () => {
+  const engine = blankEngine();
+  fillRows(engine, 10, 15, 2);
+  engine._analyzeBoardState();
+  assert.equal(engine.nearBridgeColor, 2);
+  assert.equal(engine.nearBridgeSpan, 1);
+  assert.ok(engine.nearBridgeAnchored);
+});
+
+test('near-bridge hints do not combine separate same-color piles', () => {
+  const engine = blankEngine();
+  for (let y = 10; y < 16; y++) {
+    for (let x = 0; x <= 37; x++) engine.colorGrid[y * GRID_W + x] = 1;
+    for (let x = 66; x < GRID_W; x++) engine.colorGrid[y * GRID_W + x] = 1;
+  }
+  engine._analyzeBoardState();
+  assert.equal(engine.nearBridgeColor, 1);
+  assert.ok(engine.nearBridgeSpan >= 0.35);
+  assert.ok(engine.nearBridgeAnchored === 1 || engine.nearBridgeAnchored === 2);
+  assert.notEqual(engine.nearBridgeAnchored, 3);
+});
+
+test('a full power meter clears the board once and resets for the next run', () => {
+  const engine = blankEngine();
+  fillRows(engine, 10, 12, 3);
+  engine.powerProgress = POWER_MAX;
+  engine.powerQueued = true;
+  engine.update(0.05);
+  assert.equal(engine.powerClearActive, true);
+  assert.equal(engine.activePiece, null);
+
+  for (let i = 0; i < 20; i++) engine.update(0.05);
+  assert.equal(engine.powerClears, 1);
+  assert.equal(engine.powerProgress, 0);
+  assert.equal(engine.powerQueued, false);
+  assert.ok(engine.activePiece);
+  assert.ok(engine.colorGrid.every((value) => value === 0));
+  assert.ok(engine.score >= POWER_CLEAR_BONUS);
+});
+
+test('matched landings charge power without advancing the meter past its cap', () => {
+  const engine = blankEngine();
+  engine.activePiece = {
+    shapeKey: 'O',
+    color: 1,
+    seed: 1,
+    matrix: [[1, 1], [1, 1]],
+    x: 0,
+    y: GRID_H - 16,
+  };
+  engine.ghostMatchesColor = true;
+  engine._lockActivePiece(true);
+  assert.equal(engine.powerProgress, 5);
+  engine._addPowerCharge(POWER_MAX);
+  assert.equal(engine.powerProgress, POWER_MAX);
+  assert.equal(engine.powerQueued, true);
+});
+
+test('a queued power clear waits for a normal clear and preserves run state', () => {
+  const engine = blankEngine();
+  fillRows(engine, 5, 8, 1);
+  for (let y = 11; y < 14; y++) {
+    for (let x = 40; x < 64; x++) engine.colorGrid[y * GRID_W + x] = 2;
+  }
+  engine.powerProgress = 75;
+  engine.score = 1234;
+  engine.level = 3;
+  engine.clears = 4;
+  const hold = engine.holdPiece;
+  const next = engine.nextPiece;
+  const nextNext = engine.nextNextPiece;
+
+  assert.equal(engine.checkAndTriggerClears(), true);
+  assert.equal(engine.powerProgress, POWER_MAX);
+  assert.equal(engine.powerQueued, true);
+  const scoreBeforePower = engine.score;
+
+  for (let i = 0; i < 30 && engine.powerClears === 0; i++) engine.update(0.05);
+  assert.equal(engine.powerClears, 1);
+  assert.equal(engine.powerProgress, 0);
+  assert.equal(engine.level, 3);
+  assert.equal(engine.clears, 5);
+  assert.equal(engine.holdPiece, hold);
+  assert.notEqual(engine.nextPiece, next);
+  assert.notEqual(engine.nextNextPiece, nextNext);
+  assert.ok(engine.score > scoreBeforePower);
+  assert.ok(engine.colorGrid.every((value) => value === 0));
+  assert.ok(engine.activePiece);
+});
+
+test('piece controls remain locked while a clear animation is running', () => {
+  const engine = blankEngine();
+  engine.activePiece = {
+    shapeKey: 'O',
+    color: 1,
+    seed: 1,
+    matrix: [[1, 1], [1, 1]],
+    x: 40,
+    y: 100,
+  };
+  engine.canHold = true;
+  engine.clearTimer = CLEAR_DURATION;
+  const active = engine.activePiece;
+  const next = engine.nextPiece;
+  const hold = engine.holdPiece;
+  const pieces = engine.piecesDropped;
+
+  assert.equal(engine.move(-1), false);
+  assert.equal(engine.moveToTargetX(80), false);
+  assert.equal(engine.rotate(), false);
+  assert.equal(engine.hold(), false);
+  assert.equal(engine.hardDrop(), false);
+  engine.setSoftDrop(true);
+  assert.equal(engine.softDropping, false);
+  assert.equal(engine.activePiece, active);
+  assert.equal(engine.nextPiece, next);
+  assert.equal(engine.holdPiece, hold);
+  assert.equal(engine.piecesDropped, pieces);
+  assert.equal(engine.clearTimer, CLEAR_DURATION);
+});
+
+test('playfield sizing respects tiny viewports and the mobile scale', () => {
+  const size = calculatePlayfieldSize({
+    contentWidth: 180,
+    contentHeight: 100,
+    frameWidth: 16,
+    frameHeight: 16,
+    gridWidth: GRID_W,
+    gridHeight: GRID_H,
+    scale: 0.88,
+  });
+  assert.ok(size.width + 16 <= 180);
+  assert.ok(size.height + 16 <= 100);
+  assert.ok(size.width > 0 && size.height > 0);
+
+  const cramped = calculatePlayfieldSize({
+    contentWidth: 20,
+    contentHeight: 20,
+    frameWidth: 16,
+    frameHeight: 16,
+    gridWidth: GRID_W,
+    gridHeight: GRID_H,
+  });
+  assert.ok(cramped.width + 16 <= 20);
+  assert.ok(cramped.height + 16 <= 20);
+
+  const noSpace = calculatePlayfieldSize({
+    contentWidth: 10,
+    contentHeight: 10,
+    frameWidth: 16,
+    frameHeight: 16,
+    gridWidth: GRID_W,
+    gridHeight: GRID_H,
+  });
+  assert.equal(noSpace.width, 0);
+  assert.equal(noSpace.height, 0);
+});

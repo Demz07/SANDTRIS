@@ -13,6 +13,7 @@
      stays visible around the board instead of the board filling the screen. */
   --stage-gutter-x: clamp(12px, 3.6vw, 16px);
   --stage-gutter-y: clamp(4px, 1vh, 8px);
+  --playfield-scale: 1;
 }
 
 *,
@@ -252,6 +253,22 @@ canvas {
   height: 36px;
 }
 
+.next-previews {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+}
+
+.next-previews .mini-canvas {
+  width: 28px;
+  height: 28px;
+}
+
+.next-previews .next-canvas-secondary {
+  opacity: 0.72;
+}
+
 .stats-panel {
   display: flex;
   flex-direction: column;
@@ -407,6 +424,60 @@ canvas {
   }
 }
 
+.power-meter {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.power-meter-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+
+.power-val {
+  color: var(--gold);
+  font-size: 6px;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.power-track {
+  width: 100%;
+  height: 9px;
+  padding: 1px;
+  border: 1px solid #5a4e8c;
+  background: #090712;
+  overflow: hidden;
+}
+
+.power-fill {
+  display: block;
+  width: 0;
+  height: 100%;
+  background: var(--gold);
+  box-shadow: 0 0 5px rgba(255, 224, 125, 0.65);
+  transition: width 120ms steps(4);
+}
+
+.power-meter.is-ready .power-fill {
+  background: var(--cobalt);
+  box-shadow: 0 0 8px rgba(130, 192, 255, 0.9);
+  animation: power-ready-pulse 0.55s steps(2) infinite alternate;
+}
+
+.power-meter.is-ready .power-val {
+  color: var(--cobalt);
+}
+
+@keyframes power-ready-pulse {
+  from { opacity: 0.65; }
+  to { opacity: 1; }
+}
+
 .combo-strip {
   font-size: 6px;
   line-height: 1.25;
@@ -513,6 +584,8 @@ canvas {
   padding: 14px;
   line-height: 1.5;
   background: rgba(8, 5, 18, 0.8);
+  overflow-y: auto;
+  touch-action: pan-y;
 }
 
 .overlay.hidden {
@@ -543,7 +616,8 @@ canvas {
 }
 
 .logo-canvas {
-  width: 210px;
+  width: min(210px, 100%);
+  max-width: 100%;
   height: auto;
 }
 
@@ -962,6 +1036,92 @@ canvas {
   }
 }
 
+/* Phone layout: the board gets a little breathing room and the pad matches
+   the two-row touch arrangement without changing the desktop DOM or CSS. */
+@media (max-width: 639px), (pointer: coarse) and (max-height: 680px) {
+  .shell {
+    --playfield-scale: 0.88;
+  }
+
+  .controls {
+    grid-template-columns: minmax(0, 1.85fr) minmax(0, 1fr);
+  }
+
+  .dpad-group {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-rows: repeat(2, 58px);
+  }
+
+  .action-group {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: repeat(2, 58px);
+  }
+
+  #btn-left {
+    grid-column: 1 / 3;
+    grid-row: 1;
+  }
+
+  #btn-right {
+    grid-column: 3 / 5;
+    grid-row: 1;
+  }
+
+  #btn-soft-drop {
+    grid-column: 2 / 4;
+    grid-row: 2;
+  }
+
+  #btn-rotate {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  #btn-hard-drop {
+    grid-column: 1;
+    grid-row: 2;
+  }
+
+  .ctrl-btn,
+  .ctrl-action {
+    height: 100%;
+    min-height: 46px;
+  }
+
+  .overlay {
+    align-items: flex-start;
+    padding: 8px;
+  }
+
+  .overlay-card {
+    gap: 8px;
+    margin: auto 0;
+    padding: 10px 8px;
+  }
+
+  .power-meter-head .stat-key,
+  .power-val {
+    font-size: 5.5px;
+  }
+}
+
+@media (max-width: 639px) and (max-height: 680px), (pointer: coarse) and (max-height: 680px) {
+  .dpad-group,
+  .action-group {
+    grid-template-rows: repeat(2, 46px);
+  }
+}
+
+@media (max-width: 359px) and (max-height: 650px) {
+  /* Keep the primary action visible on very small phones; the rules are
+     supplementary on these compact screens. */
+  #overlay-title .tagline,
+  #overlay-title .rule-box,
+  #overlay-title .gesture-hint {
+    display: none;
+  }
+}
+
 
 /* Desktop Keyboard Guide UI (hidden on touch/mobile devices) */
 .desktop-keys,
@@ -1209,4 +1369,250 @@ canvas {
   }
   html.has-animated-cursor .px-slider::-webkit-slider-thumb { cursor: none; }
   html.has-animated-cursor .px-slider::-moz-range-thumb { cursor: none; }
+}
+
+/* Short touch landscapes have no room for three stacked rows. Keep the
+   portrait phone layout intact, but use the horizontal space for a board and
+   a side-mounted version of the same two-row controller. Fine-pointer desktop
+   windows deliberately do not match this query. */
+@media (pointer: coarse) and (max-height: 680px) and (orientation: landscape) {
+  .shell {
+    --playfield-scale: 1;
+    max-width: 900px;
+    grid-template-columns: minmax(0, 1fr) minmax(170px, 30vw);
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+
+  .hud {
+    grid-column: 1 / -1;
+    grid-row: 1;
+  }
+
+  .stage-wrap {
+    grid-column: 1;
+    grid-row: 2;
+  }
+
+  .controls {
+    grid-column: 2;
+    grid-row: 2;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto;
+    align-content: center;
+    align-self: stretch;
+  }
+
+  /* The canvas is intentionally compact in landscape. Let its overlays use
+     the board's horizontal space instead of squeezing text into a narrow
+     column; the controller remains outside this overlay area. */
+  .overlay {
+    position: fixed;
+    inset: 124px 220px 16px 16px;
+    padding: 8px;
+  }
+
+  .overlay-card {
+    max-width: 296px;
+    gap: 6px;
+    padding: 8px;
+  }
+
+  #overlay-title .logo-canvas {
+    width: 160px;
+  }
+
+  #overlay-title .tagline,
+  #overlay-title .rule-box,
+  #overlay-title .gesture-hint {
+    display: none;
+  }
+
+  #overlay-pause .overlay-card,
+  #overlay-gameover .overlay-card {
+    gap: 5px;
+    padding: 6px;
+  }
+
+  #overlay-pause .overlay-title,
+  #overlay-gameover .overlay-title {
+    margin: 0;
+    font-size: 11px;
+  }
+
+  #overlay-pause .audio-mixer {
+    gap: 5px;
+    padding: 5px;
+  }
+
+  #overlay-pause .mixer-control {
+    gap: 2px;
+  }
+
+  #overlay-pause .mixer-head {
+    font-size: 6px;
+  }
+
+  #overlay-pause .overlay-actions {
+    flex-direction: row;
+    gap: 5px;
+  }
+
+  #overlay-pause .overlay-actions .px-btn {
+    flex: 1 1 0;
+    width: auto;
+    min-width: 0;
+    height: 40px;
+    min-height: 40px;
+  }
+
+  #overlay-gameover .new-best-tag {
+    display: none;
+  }
+
+  #overlay-gameover .final-score-block {
+    gap: 1px;
+    padding: 3px 4px;
+  }
+
+  #overlay-gameover .final-score-block strong {
+    font-size: 14px;
+  }
+
+  #overlay-gameover .summary-box {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 3px 8px;
+    padding: 5px 6px;
+  }
+
+  #overlay-gameover .summary-row {
+    gap: 4px;
+    font-size: 7px;
+    line-height: 1.2;
+  }
+
+  #overlay-gameover .summary-row strong {
+    font-size: 8px;
+  }
+
+  #overlay-gameover #btn-restart {
+    height: 40px;
+    min-height: 40px;
+  }
+}
+
+/* Compact modal cards on short portrait phones and short mouse-driven
+   windows. The coarse-landscape rules above retain their side controller. */
+@media (max-height: 560px) and (pointer: fine),
+  (max-width: 639px) and (max-height: 650px) and (orientation: portrait) {
+  #overlay-pause .overlay-card,
+  #overlay-gameover .overlay-card {
+    gap: 5px;
+    padding: 6px;
+  }
+
+  #overlay-pause .overlay-title,
+  #overlay-gameover .overlay-title {
+    margin: 0;
+    font-size: 11px;
+  }
+
+  #overlay-pause .audio-mixer {
+    gap: 5px;
+    padding: 5px;
+  }
+
+  #overlay-pause .mixer-control {
+    gap: 2px;
+  }
+
+  #overlay-pause .mixer-head {
+    font-size: 6px;
+  }
+
+  #overlay-pause .overlay-actions {
+    gap: 5px;
+  }
+
+  #overlay-pause .overlay-actions .px-btn {
+    height: 40px;
+    min-height: 40px;
+  }
+
+  #overlay-gameover .new-best-tag {
+    display: none;
+  }
+
+  #overlay-gameover .final-score-block {
+    gap: 1px;
+    padding: 3px 4px;
+  }
+
+  #overlay-gameover .final-score-block strong {
+    font-size: 14px;
+  }
+
+  #overlay-gameover .summary-box {
+    gap: 2px;
+    padding: 5px 6px;
+  }
+
+  #overlay-gameover .summary-row {
+    gap: 4px;
+    font-size: 7px;
+    line-height: 1.2;
+  }
+
+  #overlay-gameover .summary-row strong {
+    font-size: 8px;
+  }
+
+  #overlay-gameover #btn-restart {
+    height: 40px;
+    min-height: 40px;
+  }
+}
+
+/* A short desktop board can be too small to contain a readable modal. Use
+   the available viewport instead, aligned to the cabinet's width. */
+@media (max-height: 560px) and (pointer: fine),
+  (max-width: 639px) and (max-height: 560px) and (orientation: portrait) {
+  .overlay {
+    position: fixed;
+    inset: 124px max(16px, calc((100vw - 460px) / 2)) 16px;
+    padding: 8px;
+  }
+
+  .overlay-card {
+    max-width: 296px;
+    gap: 5px;
+    padding: 6px;
+  }
+
+  #overlay-title .logo-canvas {
+    width: 160px;
+  }
+
+  #overlay-title .tagline,
+  #overlay-title .rule-box,
+  #overlay-title .gesture-hint {
+    display: none;
+  }
+}
+
+@media (max-width: 639px) and (max-height: 600px) and (orientation: portrait) {
+  #overlay-title .overlay-card {
+    gap: 5px;
+    padding: 6px;
+  }
+
+  #overlay-title .logo-canvas {
+    width: 160px;
+  }
+
+  #overlay-title .tagline,
+  #overlay-title .rule-box,
+  #overlay-title .gesture-hint {
+    display: none;
+  }
 }

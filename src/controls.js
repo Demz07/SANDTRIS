@@ -49,8 +49,13 @@ export class InputController {
 
   _wirePressButton(el, { onDown, onUp, repeatId, repeatFn }) {
     if (!el) return;
+    let activePointerId = null;
 
     const release = (e) => {
+      // Capture loss is often followed by pointerup; only the initiating
+      // pointer may release the action, and it may do so just once.
+      if (activePointerId === null || e.pointerId !== activePointerId) return;
+      activePointerId = null;
       el.classList.remove('is-pressed');
       if (repeatId) this._stopRepeat(repeatId);
       if (onUp) onUp(e);
@@ -59,7 +64,8 @@ export class InputController {
     el.addEventListener('pointerdown', (e) => {
       e.preventDefault();
       this.onUnlockAudio?.();
-      if (!this.isPlaying()) return;
+      if (!this.isPlaying() || activePointerId !== null) return;
+      activePointerId = e.pointerId;
       el.classList.add('is-pressed');
       try {
         el.setPointerCapture(e.pointerId);
@@ -127,7 +133,7 @@ export class InputController {
     this.canvas.addEventListener('pointerdown', (e) => {
       e.preventDefault();
       this.onUnlockAudio?.();
-      if (!this.isPlaying() || !this.engine.activePiece) return;
+      if (!this.isPlaying() || !this.engine.activePiece || activeId !== null) return;
 
       activeId = e.pointerId;
       startX = e.clientX;

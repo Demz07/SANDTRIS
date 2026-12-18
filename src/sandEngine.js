@@ -1,15 +1,23 @@
 export const CELL_SIZE = 8;
 export const MOVE_STEP = 4;
-export const MACRO_COLS = 11;
-export const MACRO_ROWS = 19;
-export const GRID_W = MACRO_COLS * CELL_SIZE; // 88
-export const GRID_H = MACRO_ROWS * CELL_SIZE; // 152
+export const MACRO_COLS = 13;
+export const MACRO_ROWS = 23;
+export const GRID_W = MACRO_COLS * CELL_SIZE; // 104
+export const GRID_H = MACRO_ROWS * CELL_SIZE; // 184
 export const DANGER_Y = 3 * CELL_SIZE; // 24
 export const CLEAR_DURATION = 0.34;
 export const DANGER_LIMIT = 1.25;
-export const MIN_BRIDGE_GRAINS = 140;
-export const SPEED_MILESTONES = [2000, 6000, 14000, 30000];
+// Scale the clear threshold with the wider board rather than leaving it at the old 11-column value.
+export const MIN_BRIDGE_GRAINS = 165;
+// Speed milestones now measure pieces survived, never score.
+export const SPEED_MILESTONES = [20, 50, 90, 140];
 export const SETTLE_FRAMES_REQUIRED = 5;
+export const CHAIN_DROP_WINDOW = 3;
+export const POWER_MAX = 100;
+export const POWER_CLEAR_CHARGE = 25;
+export const POWER_MATCH_CHARGE = 5;
+export const POWER_CLEAR_BONUS = 500;
+export const NEAR_BRIDGE_SPAN = 0.35;
 
 export const SHAPES = {
   I: [
@@ -115,6 +123,18 @@ export class SandEngine {
     this.reset();
   }
 
+  // Compatibility aliases for older callers; new UI code uses chain fields directly.
+  get combo() { return this.chain; }
+  set combo(value) { this.chain = value; }
+  get streak() { return this.chain; }
+  set streak(value) { this.chain = value; }
+  get streakDropsLeft() { return this.chainDropsLeft; }
+  set streakDropsLeft(value) { this.chainDropsLeft = value; }
+  get bestCombo() { return this.bestChain; }
+  set bestCombo(value) { this.bestChain = value; }
+  get bestStreak() { return this.bestChain; }
+  set bestStreak(value) { this.bestChain = value; }
+
   reset() {
     this.colorGrid.fill(0);
     this.shadeGrid.fill(0);
@@ -137,15 +157,25 @@ export class SandEngine {
     this.clears = 0;
     this.piecesDropped = 0;
     this.grainsCleared = 0;
-    this.bestCombo = 0;
-    this.combo = 0;
-    this.streak = 0;
-    this.bestStreak = 0;
-    this.streakDropsLeft = 0;
+    // One canonical chain counter drives scoring, the HUD, and audio escalation.
+    this.chain = 0;
+    this.chainDropsLeft = 0;
+    this.bestChain = 0;
     this.clearDrought = 0;
     this.boardPressure = 0;
     this.totalSandGrains = 0;
     this.pendingDropClearCheck = false;
+    this.largestClear = 0;
+    this.clutchSaves = 0;
+    this.powerClears = 0;
+    this.powerProgress = 0;
+    this.powerQueued = false;
+    this.powerClearActive = false;
+    this.powerClearWasClutch = false;
+    this.clearKind = null;
+    this.nearBridgeColor = 0;
+    this.nearBridgeSpan = 0;
+    this.nearBridgeAnchored = 0;
     this.colorCounts.fill(0);
     this.colorMaxSpan.fill(0);
     this.colorAnchored.fill(0);
@@ -178,6 +208,7 @@ export class SandEngine {
     this.holdPiece = null;
     this.canHold = true;
     this.nextPiece = this._rollPiece();
+    this.nextNextPiece = this._rollPiece();
     this.activePiece = null;
     this.lockTimer = 0;
     this.lockResets = 0;
@@ -187,8 +218,7 @@ export class SandEngine {
     this.ghostMatchesColor = false;
 
     this._spawnNextPiece();
-    // Start with a real reserve piece; drawing it after the initial queue keeps
-    // the first active and next pieces in their usual order.
+    // Start with a real reserve piece and a two-piece preview queue.
     this.holdPiece = this._rollPiece();
     this._updateWallIndicators();
   }
@@ -198,6 +228,9 @@ export class SandEngine {
     this.colorMaxSpan.fill(0);
     this.colorAnchored.fill(0);
     this.analysisVisited.fill(0);
+    this.nearBridgeColor = 0;
+    this.nearBridgeSpan = 0;
+    this.nearBridgeAnchored = 0;
 
     let totalGrains = 0;
     let highestY = GRID_H;
@@ -222,6 +255,11 @@ export class SandEngine {
     const heightPressure = Math.max(0, Math.min(1, (GRID_H - highestY) / (GRID_H - DANGER_Y)));
     const fillPressure = Math.min(1, totalGrains / (GRID_W * (GRID_H - DANGER_Y) * 0.62));
     this.boardPressure = Math.min(1, Math.max(heightPressure * 0.75 + fillPressure * 0.25, heightPressure * 0.92));
+
+    let bestHintScore = -1;
+    let bestHintColor = 0;
+    let bestHintSpan = 0;
+    let bestHintAnchored = 0;
 
     // Fast BFS to find each color's widest connected horizontal bridge span & wall anchors
     const dirs = [1, -1, GRID_W, -GRID_W];
@@ -288,8 +326,24 @@ export class SandEngine {
           this.colorMaxSpan[col] = span;
         }
         this.colorAnchored[col] |= anchorMask;
+
+        // Evaluate the hint from this component alone. Separate piles of the
+        // same color must not be combined into a misleading bridge opportunity.
+        if (anchorMask !== 0 && span >= NEAR_BRIDGE_SPAN && this.colorCounts[col] >= 12) {
+          const score = span + (anchorMask === 3 ? 0.2 : 0.08) + this.colorCounts[col] / 1800;
+          if (score > bestHintScore) {
+            bestHintScore = score;
+            bestHintColor = col;
+            bestHintSpan = span;
+            bestHintAnchored = anchorMask;
+          }
+        }
       }
     }
+
+    this.nearBridgeColor = bestHintColor;
+    this.nearBridgeSpan = bestHintSpan;
+    this.nearBridgeAnchored = bestHintAnchored;
   }
 
   _nextShapeKey() {
@@ -298,7 +352,7 @@ export class SandEngine {
     }
 
     const rescueMode = this.boardPressure > 0.62 || this.clearDrought >= 6;
-    const cruising = this.boardPressure < 0.35 && this.streak >= 3;
+    const cruising = this.boardPressure < 0.35 && this.chain >= 3;
 
     if (rescueMode && Math.random() < 0.58) {
       const bridgeFriendly = ['I', 'L', 'J', 'T'];
@@ -340,7 +394,7 @@ export class SandEngine {
       }
 
       const rescueMode = this.boardPressure > 0.62 || this.clearDrought >= 6;
-      const cruising = this.boardPressure < 0.35 && this.streak >= 3;
+      const cruising = this.boardPressure < 0.35 && this.chain >= 3;
 
       let boardMatchChance = Math.max(0.56, 0.76 - (this.level - 1) * 0.05);
       if (rescueMode) {
@@ -458,7 +512,8 @@ export class SandEngine {
 
   _spawnNextPiece() {
     const spec = this.nextPiece;
-    this.nextPiece = this._rollPiece();
+    this.nextPiece = this.nextNextPiece || this._rollPiece();
+    this.nextNextPiece = this._rollPiece();
     const candidate = this._createActiveFromSpec(spec);
 
     if (!this.canPlace(candidate.matrix, candidate.x, Math.floor(candidate.y))) {
@@ -538,8 +593,12 @@ export class SandEngine {
     this.ghostMatchesColor = matches;
   }
 
+  _canControlPiece() {
+    return !this.gameOver && !this.powerClearActive && this.clearTimer <= 0 && Boolean(this.activePiece);
+  }
+
   move(dir, silent = false) {
-    if (this.gameOver || !this.activePiece) return false;
+    if (!this._canControlPiece()) return false;
     const nextX = this.activePiece.x + dir * MOVE_STEP;
     const py = Math.floor(this.activePiece.y);
     if (this.canPlace(this.activePiece.matrix, nextX, py)) {
@@ -558,7 +617,7 @@ export class SandEngine {
   }
 
   moveToTargetX(targetPx) {
-    if (this.gameOver || !this.activePiece) return false;
+    if (!this._canControlPiece()) return false;
     const aligned = Math.round(targetPx / MOVE_STEP) * MOVE_STEP;
     const diff = aligned - this.activePiece.x;
     if (diff === 0) return false;
@@ -579,7 +638,7 @@ export class SandEngine {
   }
 
   rotate(cw = true) {
-    if (this.gameOver || !this.activePiece) return false;
+    if (!this._canControlPiece()) return false;
     const rotated = cw
       ? rotateMatrixCW(this.activePiece.matrix)
       : rotateMatrixCCW(this.activePiece.matrix);
@@ -607,7 +666,7 @@ export class SandEngine {
   }
 
   hold() {
-    if (this.gameOver || !this.activePiece || !this.canHold) return false;
+    if (!this._canControlPiece() || !this.canHold) return false;
     const currentSpec = {
       shapeKey: this.activePiece.shapeKey,
       color: this.activePiece.color,
@@ -637,11 +696,15 @@ export class SandEngine {
   }
 
   setSoftDrop(enabled) {
+    if (enabled && !this._canControlPiece()) {
+      this.softDropping = false;
+      return;
+    }
     this.softDropping = enabled;
   }
 
   hardDrop() {
-    if (this.gameOver || !this.activePiece) return false;
+    if (!this._canControlPiece()) return false;
     this._updateGhost();
     const piece = this.activePiece;
     const startY = Math.floor(piece.y);
@@ -802,13 +865,16 @@ export class SandEngine {
       }
     }
 
+    if (matchedColor && blockCount > 0) {
+      this._addPowerCharge(POWER_MATCH_CHARGE);
+    }
+
     if (this.pendingDropClearCheck) {
-      this._consumeUnmatchedDropForStreak();
+      this._consumeUnmatchedDropForChain();
     }
     this.piecesDropped += 1;
     this.clearDrought += 1;
     this.pendingDropClearCheck = true;
-    this.combo = 0;
     this.sandNeedsCheck = true;
     this.settleFrames = 0;
     this.callbacks.onLand?.(isHardDrop, matchedColor, pan);
@@ -904,14 +970,14 @@ export class SandEngine {
     return moved;
   }
 
-  _consumeUnmatchedDropForStreak() {
+  _consumeUnmatchedDropForChain() {
     this.pendingDropClearCheck = false;
-    if (this.streakDropsLeft > 0) {
-      this.streakDropsLeft -= 1;
-      if (this.streakDropsLeft <= 0) {
-        this.streak = 0;
+    if (this.chainDropsLeft > 0) {
+      this.chainDropsLeft -= 1;
+      if (this.chainDropsLeft <= 0) {
+        this.chain = 0;
       }
-      this.callbacks.onStreakChange?.(this.streak, this.streakDropsLeft);
+      this.callbacks.onChainChange?.(this.chain, this.chainDropsLeft);
     }
   }
 
@@ -933,6 +999,7 @@ export class SandEngine {
   checkAndTriggerClears() {
     if (this.clearTimer > 0) return false;
     this.visited.fill(0);
+    this.clearMask.fill(0);
     let totalMatched = 0;
     let sumX = 0;
     let sumY = 0;
@@ -946,14 +1013,16 @@ export class SandEngine {
       [0, -1],
     ];
 
-    for (let startY = 0; startY < GRID_H; startY++) {
-      const startIdx = startY * GRID_W;
+    // Scan every cell, not just the left edge. A component is eligible only
+    // when the same connected color touches both walls (the L-to-R bridge rule).
+    for (let startIdx = 0; startIdx < this.colorGrid.length; startIdx++) {
       const color = this.colorGrid[startIdx];
       if (color === 0 || this.visited[startIdx]) continue;
 
       let qHead = 0;
       let qTail = 0;
       let compLen = 0;
+      let touchesLeft = false;
       let touchesRight = false;
 
       this.visited[startIdx] = 1;
@@ -964,10 +1033,9 @@ export class SandEngine {
         this.componentBuf[compLen++] = curr;
 
         const cx = curr % GRID_W;
-        const cy = (curr - cx) / GRID_W;
-        if (cx === GRID_W - 1) {
-          touchesRight = true;
-        }
+        const cy = Math.floor(curr / GRID_W);
+        if (cx === 0) touchesLeft = true;
+        if (cx === GRID_W - 1) touchesRight = true;
 
         for (let d = 0; d < 4; d++) {
           const nx = cx + dirs[d][0];
@@ -981,7 +1049,7 @@ export class SandEngine {
         }
       }
 
-      if (touchesRight && compLen >= MIN_BRIDGE_GRAINS) {
+      if (touchesLeft && touchesRight && compLen >= MIN_BRIDGE_GRAINS) {
         for (let i = 0; i < compLen; i++) {
           const idx = this.componentBuf[i];
           this.clearMask[idx] = 1;
@@ -998,36 +1066,94 @@ export class SandEngine {
 
     if (totalMatched > 0) {
       this.clearTimer = CLEAR_DURATION;
+      this.clearKind = 'bridge';
       this.clearGrainCount = totalMatched;
       this.clearCentroidX = sumX / totalMatched;
       this.clearCentroidY = sumY / totalMatched;
       this.clearDominantColor = dominantColor;
-      this.combo += 1;
-      if (this.combo > this.bestCombo) {
-        this.bestCombo = this.combo;
-      }
+      this.chain += 1;
+      this.bestChain = Math.max(this.bestChain, this.chain);
+      this.chainDropsLeft = CHAIN_DROP_WINDOW;
       this.clearDrought = 0;
       this.pendingDropClearCheck = false;
-      if (this.combo === 1) {
-        this.streak += 1;
-        this.streakDropsLeft = 3;
-        if (this.streak > this.bestStreak) {
-          this.bestStreak = this.streak;
-        }
-        this.callbacks.onStreakChange?.(this.streak, this.streakDropsLeft);
-      } else {
-        this.streakDropsLeft = 3;
-      }
-      this.screenShake = Math.min(5.2, 2.0 + this.combo * 1.0);
-      this.flashOverlay = Math.min(0.42, 0.14 + this.combo * 0.08);
-      this.callbacks.onClearStart?.(this.combo, totalMatched, this.streak);
+      this.screenShake = Math.min(5.2, 2.0 + this.chain * 1.0);
+      this.flashOverlay = Math.min(0.42, 0.14 + this.chain * 0.08);
+      this.callbacks.onChainChange?.(this.chain, this.chainDropsLeft);
+      this.callbacks.onClearStart?.(this.chain, totalMatched, this.chain);
+      this._addPowerCharge(POWER_CLEAR_CHARGE);
       return true;
     }
 
     return false;
   }
 
+  _addPowerCharge(amount) {
+    if (this.gameOver || this.powerClearActive || amount <= 0) return;
+    const wasReady = this.powerProgress >= POWER_MAX;
+    this.powerProgress = Math.min(POWER_MAX, this.powerProgress + amount);
+    if (!wasReady && this.powerProgress >= POWER_MAX) {
+      this.powerQueued = true;
+      this.callbacks.onPowerReady?.();
+    }
+  }
+
+  _startPowerClear() {
+    if (this.gameOver || this.clearTimer > 0 || !this.powerQueued) return false;
+
+    let count = 0;
+    this.clearMask.fill(0);
+    for (let i = 0; i < this.colorGrid.length; i++) {
+      if (this.colorGrid[i] !== 0) {
+        this.clearMask[i] = 1;
+        count += 1;
+      }
+    }
+
+    this.powerQueued = false;
+    this.powerClearActive = true;
+    this.clearKind = 'power';
+    this.clearTimer = CLEAR_DURATION;
+    this.clearGrainCount = count;
+    this.clearCentroidX = GRID_W / 2;
+    this.clearCentroidY = GRID_H / 2;
+    this.clearDominantColor = this.activePiece?.color || this.clearDominantColor || 1;
+    this.powerClearWasClutch = this.hasDangerSand || this.dangerRatio > 0.12;
+    // A power clear is a true screen clear: the current piece is replaced after
+    // the animation, while the score, level, hold, and preview queues remain intact.
+    this.activePiece = null;
+    this.pendingDropClearCheck = false;
+    this.softDropping = false;
+    this.screenShake = Math.max(this.screenShake, 4.5);
+    this.flashOverlay = Math.max(this.flashOverlay, 0.42);
+    this.callbacks.onPowerClearStart?.(count);
+    return true;
+  }
+
+  _finishPowerClear(removed, isClutch) {
+    this.powerProgress = 0;
+    this.powerQueued = false;
+    this.powerClearActive = false;
+    this.clearKind = null;
+    this.powerClears += 1;
+    this.grainsCleared += removed;
+    this.score += POWER_CLEAR_BONUS;
+    this.chain = 0;
+    this.chainDropsLeft = 0;
+    this.clearDrought = 0;
+    this.pendingDropClearCheck = false;
+    this.dangerTimer = 0;
+    this.dangerRatio = 0;
+    this.hasDangerSand = false;
+    this.sandNeedsCheck = true;
+    this.settleFrames = 0;
+    this.callbacks.onScoreGain?.(POWER_CLEAR_BONUS, 'power', 1);
+    this.callbacks.onPowerClearBurst?.(removed, { isClutch });
+    this._updateWallIndicators();
+    this._spawnNextPiece();
+  }
+
   _finishClear() {
+    const isPowerClear = this.powerClearActive;
     const totalSandBeforeClear = this.totalSandGrains;
     const isClutch = this.hasDangerSand || this.dangerRatio > 0.12;
     let removed = 0;
@@ -1070,14 +1196,22 @@ export class SandEngine {
       maxLife: 0.28,
     });
 
+    const clearWasClutch = isPowerClear ? this.powerClearWasClutch : isClutch;
+    this.largestClear = Math.max(this.largestClear, removed);
+    if (clearWasClutch) this.clutchSaves += 1;
+
+    if (isPowerClear) {
+      this._finishPowerClear(removed, clearWasClutch);
+      return;
+    }
+
     const basePoints = Math.max(100, Math.round(removed * 0.9));
-    const comboMult = this.combo;
-    const streakMult = 1 + Math.min(2.0, Math.max(0, this.streak - 1) * 0.25);
+    const chainMult = 1 + Math.min(2.0, Math.max(0, this.chain - 1) * 0.25);
     const isMega =
       removed >= 550 || (totalSandBeforeClear >= 280 && removed / totalSandBeforeClear >= 0.65);
     const clutchBonus = isClutch ? Math.round(basePoints * 0.6) : 0;
     const megaBonus = isMega ? Math.round(basePoints * 0.5) : 0;
-    const earned = Math.round(basePoints * comboMult * streakMult * this.level) + clutchBonus + megaBonus;
+    const earned = Math.round(basePoints * chainMult * this.level) + clutchBonus + megaBonus;
 
     this.score += earned;
     this.clears += 1;
@@ -1098,13 +1232,13 @@ export class SandEngine {
     }
 
     let praise = '';
-    if (this.combo >= 3 || this.streak >= 6) {
+    if (this.chain >= 3) {
       praise = 'UNBELIEVABLE!';
-    } else if (isMega || this.combo === 2 || this.streak >= 4) {
+    } else if (isMega || this.chain === 2) {
       praise = 'AMAZING!';
     } else if (isClutch) {
       praise = 'CLUTCH SAVE!';
-    } else if (this.streak >= 2) {
+    } else if (this.chain >= 2) {
       praise = 'GREAT!';
     } else if (removed >= 240) {
       praise = 'NICE!';
@@ -1114,10 +1248,12 @@ export class SandEngine {
       this.flashOverlay = Math.max(this.flashOverlay, 0.36);
     }
 
-    this.callbacks.onScoreGain?.(earned, this.combo > 1 || this.streak >= 2 ? 'combo' : 'clear', this.combo);
-    this.callbacks.onClearBurst?.(this.combo, removed, {
-      streak: this.streak,
-      streakDropsLeft: this.streakDropsLeft,
+    this.callbacks.onScoreGain?.(earned, this.chain > 1 ? 'combo' : 'clear', this.chain);
+    this.callbacks.onClearBurst?.(this.chain, removed, {
+      chain: this.chain,
+      chainDropsLeft: this.chainDropsLeft,
+      streak: this.chain,
+      streakDropsLeft: this.chainDropsLeft,
       isClutch,
       isMega,
       praise,
@@ -1134,15 +1270,15 @@ export class SandEngine {
       x: popupX,
       y: popupY,
       color: '#ffe07d',
-      scale: earned >= 500 || this.combo > 1 || isMega ? 2 : 1,
+      scale: earned >= 500 || this.chain > 1 || isMega ? 2 : 1,
       age: 0,
       life: 1.15,
       maxLife: 1.15,
     });
 
-    if (this.combo > 1) {
+    if (this.chain > 1) {
       this.popups.push({
-        text: this.combo >= 3 ? `UNBELIEVABLE X${this.combo}!` : `CHAIN X${this.combo}!`,
+        text: this.chain >= 3 ? `UNBELIEVABLE X${this.chain}!` : `CHAIN X${this.chain}!`,
         x: GRID_W / 2,
         y: Math.max(18, popupY - 14),
         color: '#ff9ca6',
@@ -1175,10 +1311,10 @@ export class SandEngine {
       });
     } else if (praise) {
       this.popups.push({
-        text: this.streak >= 2 ? `${praise} X${this.streak}` : praise,
+        text: this.chain >= 2 ? `${praise} X${this.chain}` : praise,
         x: GRID_W / 2,
         y: Math.max(18, popupY - 14),
-        color: this.streak >= 3 ? '#ff9ca6' : '#8df0b8',
+        color: this.chain >= 3 ? '#ff9ca6' : '#8df0b8',
         scale: 1,
         age: 0,
         life: 1.15,
@@ -1219,6 +1355,7 @@ export class SandEngine {
       });
     }
 
+    this.clearKind = null;
     this.clearGrainCount = 0;
     this.sandNeedsCheck = true;
     this.settleFrames = 0;
@@ -1305,27 +1442,17 @@ export class SandEngine {
   }
 
   getFallSpeed() {
-    const score = this.score;
-    if (score <= 2000) {
-      return 10 + (score / 2000) * 3;
-    }
-    if (score <= 6000) {
-      return 13 + ((score - 2000) / 4000) * 4;
-    }
-    if (score <= 14000) {
-      return 17 + ((score - 6000) / 8000) * 5;
-    }
-    if (score <= 30000) {
-      return 22 + ((score - 14000) / 16000) * 6;
-    }
-    return 28 + 8 * (1 - Math.exp(-(score - 30000) / 30000));
+    // Difficulty is a survival curve, not a score curve. Big clears therefore
+    // feel like relief instead of accidentally making the next piece faster.
+    const pieceProgress = Math.min(1, this.piecesDropped / 180);
+    return 10 + pieceProgress * 18;
   }
 
   _checkSpeedMilestone() {
     let nextTier = this.speedTier;
     while (
       nextTier < SPEED_MILESTONES.length &&
-      this.score >= SPEED_MILESTONES[nextTier]
+      this.piecesDropped >= SPEED_MILESTONES[nextTier]
     ) {
       nextTier++;
     }
@@ -1369,6 +1496,11 @@ export class SandEngine {
       }
     }
 
+    // A full meter waits for any normal clear animation, then takes over.
+    if (this.powerQueued && this.clearTimer <= 0) {
+      this._startPowerClear();
+    }
+
     const moved1 = this._stepSandOnce();
     const moved2 = this._stepSandOnce();
     const totalMoved = moved1 + moved2;
@@ -1386,7 +1518,7 @@ export class SandEngine {
         this._analyzeBoardState();
         const cleared = this.checkAndTriggerClears();
         if (!cleared && this.pendingDropClearCheck) {
-          this._consumeUnmatchedDropForStreak();
+          this._consumeUnmatchedDropForChain();
         }
       }
     }

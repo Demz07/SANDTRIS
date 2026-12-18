@@ -1,12 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { calculatePlayfieldSize } from '../src/layout.js';
+import { GRID_H, GRID_W } from '../src/sandEngine.js';
 
 const css = readFileSync(new URL('../styles.css', import.meta.url), 'utf8');
 const js = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
 
-const GRID_W = 88;
-const GRID_H = 152;
 const FRAME_BORDER = 16;
 
 const clamp = (min, value, max) => Math.min(max, Math.max(min, value));
@@ -36,11 +36,17 @@ function layout({
   const contentW = stageW - gutterX * 2;
   const contentH = stageH - gutterY * 2;
 
-  const availW = Math.max(120, contentW - FRAME_BORDER);
-  const availH = Math.max(216, contentH - FRAME_BORDER);
-  const scale = Math.min(availW / GRID_W, availH / GRID_H);
-  const canvasW = Math.floor(GRID_W * scale);
-  const canvasH = Math.floor(GRID_H * scale);
+  const size = calculatePlayfieldSize({
+    contentWidth: contentW,
+    contentHeight: contentH,
+    frameWidth: FRAME_BORDER,
+    frameHeight: FRAME_BORDER,
+    gridWidth: GRID_W,
+    gridHeight: GRID_H,
+    scale: vw < 640 ? 0.88 : 1,
+  });
+  const canvasW = size.width;
+  const canvasH = size.height;
 
   return {
     gutterX,

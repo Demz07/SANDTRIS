@@ -13,7 +13,7 @@ import {
   GRID_W,
 } from './sandEngine.js';
 
-const DISPLAY_SCALE = 3; // 264x456 display canvas -> crisp 3x3 sand grains + true 1px hairline ghost borders
+const DISPLAY_SCALE = 3; // 312x552 display canvas -> crisp 3x3 sand grains + true 1px hairline ghost borders
 
 export class SandRenderer {
   constructor(canvas) {
@@ -23,7 +23,7 @@ export class SandRenderer {
     this.ctx = canvas.getContext('2d', { alpha: false });
     this.ctx.imageSmoothingEnabled = false;
 
-    // Offscreen 1:1 logical sand canvas (88x152) blitted nearest-neighbor at 3x
+    // Offscreen 1:1 logical sand canvas (104x184) blitted nearest-neighbor at 3x
     this.sandCanvas = document.createElement('canvas');
     this.sandCanvas.width = GRID_W;
     this.sandCanvas.height = GRID_H;
@@ -309,14 +309,15 @@ export class SandRenderer {
       const ry = engine.rightWallY[colorId];
       if (ly < 0 && ry < 0) continue;
       const isActiveColor = piece && piece.color === colorId;
-      const isNearBridge = engine.colorMaxSpan && engine.colorMaxSpan[colorId] >= 0.68;
+      const isHint = engine.nearBridgeColor === colorId;
+      const isNearBridge = isHint || (engine.colorMaxSpan && engine.colorMaxSpan[colorId] >= 0.55);
       const colorHex =
         isActiveColor || isNearBridge
-          ? pulse > 0.5
+          ? pulse > 0.5 || isHint
             ? '#ffffff'
             : SAND_COLORS[colorId].glow
           : SAND_COLORS[colorId].shades[0];
-      const pipW = isActiveColor ? 6 : isNearBridge ? 5 : 3;
+      const pipW = isActiveColor || isHint ? 6 : isNearBridge ? 5 : 3;
       const pipH = isNearBridge ? 4 * S : 3 * S;
 
       if (ly >= 0) {
@@ -371,7 +372,11 @@ export class SandRenderer {
       }
     }
 
-    // 9. Subtle luminous flash on bridge clear
+    // 9. Luminous flash on bridge clear and a cooler full-screen power pulse
+    if (engine.powerClearActive) {
+      this.ctx.fillStyle = `rgba(130, 192, 255, ${0.08 + engine.flashOverlay * 0.25})`;
+      this.ctx.fillRect(0, 0, DW, DH);
+    }
     if (engine.flashOverlay > 0.01) {
       this.ctx.fillStyle = `rgba(255, 248, 210, ${engine.flashOverlay * 0.42})`;
       this.ctx.fillRect(0, 0, DW, DH);

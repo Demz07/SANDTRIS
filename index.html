@@ -64,12 +64,32 @@
           <div id="combo-badge" class="combo-strip" aria-live="polite">
             BRIDGE L-TO-R
           </div>
+          <div id="power-meter" class="power-meter" title="Charge with matched landings and wall-to-wall bridge clears">
+            <div class="power-meter-head">
+              <span class="stat-key">POWER</span>
+              <span id="power-val" class="power-val">0%</span>
+            </div>
+            <div
+              id="power-track"
+              class="power-track"
+              role="progressbar"
+              aria-label="Screen clear power"
+              aria-valuemin="0"
+              aria-valuemax="100"
+              aria-valuenow="0"
+            >
+              <span id="power-fill" class="power-fill"></span>
+            </div>
+          </div>
         </div>
 
         <div class="right-hud">
-          <div class="mini-slot px-panel-dark" aria-label="Next piece">
+          <div class="mini-slot px-panel-dark" aria-label="Next pieces">
             <span class="slot-label">NEXT</span>
-            <canvas id="next-canvas" class="mini-canvas"></canvas>
+            <div class="next-previews">
+              <canvas id="next-canvas" class="mini-canvas next-canvas-primary" aria-label="Next piece"></canvas>
+              <canvas id="next-next-canvas" class="mini-canvas next-canvas-secondary" aria-label="Piece after next"></canvas>
+            </div>
           </div>
           <div class="util-btns">
             <div class="util-audio-row">
@@ -232,6 +252,14 @@
                   <div class="summary-row">
                     <span>BRIDGES</span>
                     <strong id="final-clears" class="stat-jade">0</strong>
+                  </div>
+                  <div class="summary-row">
+                    <span>LARGEST</span>
+                    <strong id="final-largest">0</strong>
+                  </div>
+                  <div class="summary-row">
+                    <span>CLUTCH</span>
+                    <strong id="final-clutch">0</strong>
                   </div>
                   <div class="summary-row">
                     <span>MAX CHAIN</span>
