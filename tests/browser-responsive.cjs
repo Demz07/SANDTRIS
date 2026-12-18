@@ -298,6 +298,7 @@ async function checkLivePowerClear(browser) {
     const engine = window.__sandtrisEngine;
     const { width, height } = window.__sandtrisGrid;
     const target = engine.powerTargetColor;
+    const other = target === 1 ? 2 : 1;
     engine.colorGrid.fill(0);
     engine.shadeGrid.fill(0);
     engine.freshGrid.fill(0);
@@ -308,6 +309,14 @@ async function checkLivePowerClear(browser) {
         const index = y * width + x;
         engine.colorGrid[index] = target;
         engine.shadeGrid[index] = 1;
+      }
+    }
+    // A separate pile must survive the target-only power clear.
+    for (let y = height - 8; y < height; y++) {
+      for (let x = 64; x < 80; x++) {
+        const index = y * width + x;
+        engine.colorGrid[index] = other;
+        engine.shadeGrid[index] = 2;
       }
     }
     engine.activePiece = {
@@ -333,6 +342,8 @@ async function checkLivePowerClear(browser) {
     const engine = window.__sandtrisEngine;
     return {
       remaining: engine.colorGrid.reduce((count, value) => count + (value ? 1 : 0), 0),
+      remainingColors: [...new Set(Array.from(engine.colorGrid).filter(Boolean))],
+      clearedTarget: engine.lastPowerTargetColor,
       power: engine.powerProgress,
       target: engine.powerTargetColor,
       matchComplete: engine.powerMatchComplete,
@@ -341,7 +352,9 @@ async function checkLivePowerClear(browser) {
       active: Boolean(engine.activePiece),
     };
   });
-  assert.equal(result.remaining, 0);
+  assert.ok(result.remaining > 0, 'non-target sand remains after the power clear');
+  assert.ok(result.remainingColors.length > 0);
+  assert.ok(result.remainingColors.every((color) => color !== result.clearedTarget));
   assert.equal(result.power, 0);
   assert.equal(result.target, 0);
   assert.equal(result.matchComplete, false);

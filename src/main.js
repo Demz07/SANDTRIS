@@ -267,7 +267,7 @@ const engine = new SandEngine({
   onPowerClearBurst: (count, meta = {}) => {
     audio.playClearBurst(4, count);
     ui.wellFrame.classList.remove('is-clearing');
-    showSpecialBanner(meta.isClutch ? 'CLUTCH POWER CLEAR!' : 'SCREEN CLEAR!', 'is-amethyst');
+    showSpecialBanner(meta.isClutch ? 'CLUTCH POWER CLEAR!' : 'TARGET CLEAR!', 'is-amethyst');
     setTimeout(syncPreviews, 0);
   },
   onLevelUp: (level, unlockedColor) => {
@@ -444,7 +444,7 @@ function syncPowerHud() {
       ? engine.powerMatchComplete
         ? 'Power clear ready after the sand settles'
         : engine.powerQueued
-          ? `Match ${powerColorLabel(engine.powerTargetColor)} to activate the screen clear after the sand settles`
+          ? `Match ${powerColorLabel(engine.powerTargetColor)} to activate the target-color clear after the sand settles`
           : `Match ${powerColorLabel(engine.powerTargetColor)} on a matching pile to charge the power meter`
       : `${progress}%`,
   );
@@ -452,7 +452,7 @@ function syncPowerHud() {
     ? engine.powerMatchComplete
       ? 'Power clear pending: waiting for the sand to settle'
       : engine.powerQueued
-        ? `Match ${powerColorLabel(engine.powerTargetColor)} on a matching pile to activate the screen clear after the sand settles`
+        ? `Match ${powerColorLabel(engine.powerTargetColor)} on a matching pile to activate the target-color clear after the sand settles`
         : `Match ${powerColorLabel(engine.powerTargetColor)} on a matching pile to charge the power meter`
     : 'Charge with matching landings and wall-to-wall bridge clears';
 }
