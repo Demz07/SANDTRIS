@@ -17,12 +17,17 @@ function near(actual, expected, tolerance = 2) {
   assert.ok(Math.abs(actual - expected) <= tolerance, `${actual} != ${expected}`);
 }
 
-async function openGame(browser, viewport, { touch = false, instrumentEngine = false } = {}) {
+async function openGame(
+  browser,
+  viewport,
+  { touch = false, instrumentEngine = false, reducedMotion = false } = {},
+) {
   const page = await browser.newPage({
     viewport,
     isMobile: touch,
     hasTouch: touch,
   });
+  if (reducedMotion) await page.emulateMedia({ reducedMotion: 'reduce' });
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
 
@@ -30,7 +35,7 @@ async function openGame(browser, viewport, { touch = false, instrumentEngine = f
     // Test-only instrumentation; production source is not changed.
     await page.route('**/src/main.js', async (route) => {
       const response = await route.fetch();
-      const body = `${await response.text()}\nwindow.__sandtrisEngine = engine;\nwindow.__sandtrisGrid = { width: GRID_W, height: GRID_H };\n`;
+      const body = `${await response.text()}\nwindow.__sandtrisEngine = engine;\nwindow.__sandtrisHud = hudEffects;\nwindow.__sandtrisGrid = { width: GRID_W, height: GRID_H };\n`;
       await route.fulfill({ response, body });
     });
   }
@@ -266,7 +271,9 @@ async function checkLivePowerClear(browser) {
     return (
       engine.powerQueued &&
       engine.powerTargetColor > 0 &&
-      document.querySelector('#power-val').textContent.startsWith('MATCH')
+      document.querySelector('#power-val').textContent.startsWith('MATCH') &&
+      document.querySelector('#power-meter').classList.contains('is-ready') &&
+      document.querySelectorAll('.power-block.is-filled').length === 4
     );
   });
   const armed = await page.evaluate(() => ({
@@ -274,8 +281,12 @@ async function checkLivePowerClear(browser) {
     target: window.__sandtrisEngine.powerTargetColor,
     hud: document.querySelector('#power-val').textContent,
     aria: document.querySelector('#power-track').getAttribute('aria-valuetext'),
+    filled: document.querySelectorAll('.power-block.is-filled').length,
+    ready: document.querySelector('#power-meter').classList.contains('is-ready'),
   }));
   assert.equal(armed.clears, 0);
+  assert.equal(armed.filled, 4);
+  assert.equal(armed.ready, true);
   assert.ok(armed.target > 0);
   assert.equal(armed.target, charging.target);
   assert.match(armed.hud, /^MATCH /);
@@ -341,6 +352,185 @@ async function checkLivePowerClear(browser) {
   await page.close();
 }
 
+async function stagePowerLanding(page, { target, color, pileColor }) {
+  return page.evaluate(
+    ({ target, color, pileColor }) => {
+      const engine = window.__sandtrisEngine;
+      const { width, height } = window.__sandtrisGrid;
+      engine.colorGrid.fill(0);
+      engine.shadeGrid.fill(0);
+      engine.freshGrid.fill(0);
+      engine.energyGrid.fill(0);
+      engine.clearMask.fill(0);
+      engine.powerProgress = 0;
+      engine.powerQueued = false;
+      engine.powerMatchComplete = false;
+      engine.powerClearActive = false;
+      engine.powerTargetColor = target;
+      engine.lastPowerTargetColor = target;
+      engine.gameOver = false;
+      engine.clearTimer = 0;
+      engine.sandNeedsCheck = false;
+      engine.settleFrames = 0;
+      for (let y = height - 8; y < height; y++) {
+        for (let x = 40; x < 56; x++) {
+          const index = y * width + x;
+          engine.colorGrid[index] = pileColor;
+          engine.shadeGrid[index] = 1;
+        }
+      }
+      engine.activePiece = {
+        shapeKey: 'O',
+        color,
+        seed: 1,
+        matrix: [[1, 1], [1, 1]],
+        x: 40,
+        y: height - 32,
+      };
+      engine._updateGhost();
+      const matched = engine.ghostMatchesColor;
+      engine.hardDrop();
+      return {
+        matched,
+        progress: engine.powerProgress,
+        displayed: window.__sandtrisHud.progress,
+        particles: document.querySelectorAll('.hud-particle').length,
+        fill: document.querySelector('[data-power-block="0"]').style.getPropertyValue('--block-fill'),
+      };
+    },
+    { target, color, pileColor },
+  );
+}
+
+async function restartGame(page) {
+  await page.click('#btn-pause');
+  await page.click('#btn-restart-pause');
+  await page.waitForFunction(() =>
+    document.querySelector('#overlay-pause').classList.contains('hidden'),
+  );
+}
+
+async function checkPowerBlockAnimations(browser) {
+  const { page, errors } = await openGame(
+    browser,
+    { width: 390, height: 844 },
+    { touch: true, instrumentEngine: true },
+  );
+  await page.click('#btn-start');
+
+  const flight = await stagePowerLanding(page, { target: 2, color: 2, pileColor: 2 });
+  assert.equal(flight.matched, true);
+  assert.equal(flight.progress, 5);
+  assert.equal(flight.displayed, 0);
+  assert.equal(flight.fill, '0%');
+  assert.ok(flight.particles > 0, 'a correct match starts HUD particles');
+
+  // Restarting in flight must cancel both the particles and the queued fill.
+  await restartGame(page);
+  const reset = await page.evaluate(() => ({
+    particles: document.querySelectorAll('.hud-particle').length,
+    fills: Array.from(document.querySelectorAll('.power-block')).map((block) =>
+      block.style.getPropertyValue('--block-fill'),
+    ),
+    progress: window.__sandtrisEngine.powerProgress,
+  }));
+  assert.equal(reset.particles, 0);
+  assert.equal(reset.progress, 0);
+  assert.ok(reset.fills.every((fill) => fill === '0%'));
+
+  await stagePowerLanding(page, { target: 2, color: 2, pileColor: 2 });
+  await page.waitForFunction(() => {
+    const block = document.querySelector('[data-power-block="0"]');
+    return (
+      block.style.getPropertyValue('--block-fill') === '20%' &&
+      document.querySelectorAll('.hud-particle').length === 0
+    );
+  });
+  const arrived = await page.evaluate(() => ({
+    engine: window.__sandtrisEngine.powerProgress,
+    displayed: window.__sandtrisHud.progress,
+    aria: document.querySelector('#power-track').getAttribute('aria-valuenow'),
+    color: document.querySelector('[data-power-block="0"]').style.getPropertyValue('--block-color'),
+  }));
+  assert.equal(arrived.engine, 5);
+  assert.equal(arrived.displayed, 5);
+  assert.equal(arrived.aria, '5');
+  assert.equal(arrived.color, '#f5b638');
+
+  await restartGame(page);
+  const wrong = await stagePowerLanding(page, { target: 1, color: 2, pileColor: 2 });
+  assert.equal(wrong.matched, true);
+  assert.equal(wrong.progress, 0);
+  assert.equal(wrong.particles, 0);
+  assert.equal(wrong.fill, '0%');
+
+  await restartGame(page);
+  const unmatched = await stagePowerLanding(page, { target: 1, color: 1, pileColor: 2 });
+  assert.equal(unmatched.matched, false);
+  assert.equal(unmatched.progress, 0);
+  assert.equal(unmatched.particles, 0);
+  assert.equal(unmatched.fill, '0%');
+  await page.waitForTimeout(80);
+  assert.equal(await page.locator('.hud-particle').count(), 0);
+
+  await restartGame(page);
+  const queued = await page.evaluate(() => {
+    const engine = window.__sandtrisEngine;
+    engine.powerProgress = 0;
+    engine.powerQueued = false;
+    engine.powerMatchComplete = false;
+    engine.powerClearActive = false;
+    engine.powerTargetColor = 2;
+    engine.lastPowerTargetColor = 2;
+    const event = { source: 'match', color: 2, x: 52, y: 180 };
+    engine._addPowerCharge(5, event);
+    engine._addPowerCharge(5, event);
+    return {
+      pending: window.__sandtrisHud.pending.length,
+      displayed: window.__sandtrisHud.progress,
+      particles: document.querySelectorAll('.hud-particle').length,
+    };
+  });
+  assert.equal(queued.pending, 2);
+  assert.equal(queued.displayed, 0);
+  assert.ok(queued.particles > 0);
+  await page.waitForFunction(() =>
+    window.__sandtrisHud.progress === 10 &&
+    window.__sandtrisHud.pending.length === 0 &&
+    document.querySelectorAll('.hud-particle').length === 0,
+  );
+  const queuedArrived = await page.evaluate(() => ({
+    engine: window.__sandtrisEngine.powerProgress,
+    fills: Array.from(document.querySelectorAll('.power-block')).map((block) =>
+      block.style.getPropertyValue('--block-fill'),
+    ),
+  }));
+  assert.equal(queuedArrived.engine, 10);
+  assert.equal(queuedArrived.fills[0], '40%');
+  assert.deepEqual(errors, []);
+  await page.close();
+}
+
+async function checkReducedMotionPowerBlock(browser) {
+  const { page, errors } = await openGame(
+    browser,
+    { width: 390, height: 844 },
+    { touch: true, instrumentEngine: true, reducedMotion: true },
+  );
+  await page.click('#btn-start');
+  const result = await stagePowerLanding(page, { target: 2, color: 2, pileColor: 2 });
+  assert.equal(result.matched, true);
+  assert.equal(result.particles, 0);
+  assert.equal(result.displayed, 5);
+  assert.equal(result.fill, '20%');
+  assert.equal(
+    await page.evaluate(() => matchMedia('(prefers-reduced-motion: reduce)').matches),
+    true,
+  );
+  assert.deepEqual(errors, []);
+  await page.close();
+}
+
 (async () => {
   const browser = await chromium.launch({
     executablePath,
@@ -356,7 +546,9 @@ async function checkLivePowerClear(browser) {
     await checkDesktopAndInput(browser);
     await checkTouchInput(browser);
     await checkLivePowerClear(browser);
-    console.log('Browser responsive, input, and power-clear checks passed.');
+    await checkPowerBlockAnimations(browser);
+    await checkReducedMotionPowerBlock(browser);
+    console.log('Browser responsive, input, power, and HUD animation checks passed.');
   } finally {
     await browser.close();
   }

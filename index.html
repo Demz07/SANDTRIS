@@ -71,14 +71,18 @@
             </div>
             <div
               id="power-track"
-              class="power-track"
+              class="power-track power-blocks"
               role="progressbar"
               aria-label="Screen clear power"
               aria-valuemin="0"
               aria-valuemax="100"
               aria-valuenow="0"
+              aria-valuetext="0%"
             >
-              <span id="power-fill" class="power-fill"></span>
+              <span class="power-block" data-power-block="0" aria-hidden="true"><span class="power-block-fill"></span></span>
+              <span class="power-block" data-power-block="1" aria-hidden="true"><span class="power-block-fill"></span></span>
+              <span class="power-block" data-power-block="2" aria-hidden="true"><span class="power-block-fill"></span></span>
+              <span class="power-block" data-power-block="3" aria-hidden="true"><span class="power-block-fill"></span></span>
             </div>
           </div>
         </div>

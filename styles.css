@@ -428,7 +428,7 @@ canvas {
   width: 100%;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 3px;
 }
 
 .power-meter-head {
@@ -445,27 +445,61 @@ canvas {
   font-variant-numeric: tabular-nums;
 }
 
-.power-track {
+.power-track.power-blocks {
   width: 100%;
-  height: 9px;
-  padding: 1px;
+  height: 12px;
+  padding: 2px;
   border: 1px solid #5a4e8c;
   background: #090712;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 3px;
   overflow: hidden;
 }
 
-.power-fill {
+.power-block {
+  --block-fill: 0%;
+  --block-color: var(--gold);
+  position: relative;
   display: block;
-  width: 0;
+  min-width: 0;
   height: 100%;
-  background: var(--gold);
-  box-shadow: 0 0 5px rgba(255, 224, 125, 0.65);
-  transition: width 120ms steps(4);
+  overflow: hidden;
+  border: 1px solid #3c325f;
+  background: #090712;
+  box-shadow: inset 2px 2px 0 #05030c, inset -1px -1px 0 #51436f;
 }
 
-.power-meter.is-ready .power-fill {
-  background: var(--cobalt);
-  box-shadow: 0 0 8px rgba(130, 192, 255, 0.9);
+.power-block-fill {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: var(--block-fill);
+  background: var(--block-color);
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.32), 0 0 4px var(--block-color);
+  transition: height 100ms steps(2);
+}
+
+.power-block::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: #ffffff;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.power-block.is-receiving::after {
+  animation: power-block-receive 240ms steps(2);
+}
+
+.power-block.is-filled {
+  border-color: var(--block-color);
+}
+
+.power-meter.is-ready .power-block {
+  border-color: var(--cobalt);
   animation: power-ready-pulse 0.55s steps(2) infinite alternate;
 }
 
@@ -490,18 +524,48 @@ canvas {
   white-space: nowrap;
 }
 
-.power-meter.is-match-complete .power-fill {
-  background: var(--jade);
-  box-shadow: 0 0 8px rgba(127, 240, 173, 0.9);
+.power-meter.is-match-complete .power-block {
+  border-color: var(--jade);
 }
 
 .power-meter.is-match-complete .power-val {
   color: var(--jade);
 }
 
+.hud-particle {
+  position: fixed;
+  z-index: 100;
+  display: block;
+  pointer-events: none;
+  image-rendering: pixelated;
+  box-shadow: 0 0 4px rgba(255, 255, 255, 0.45);
+  will-change: transform, opacity;
+}
+
 @keyframes power-ready-pulse {
-  from { opacity: 0.65; }
-  to { opacity: 1; }
+  from { opacity: 0.65; filter: brightness(0.8); }
+  to { opacity: 1; filter: brightness(1.25); }
+}
+
+@keyframes power-block-receive {
+  0% { opacity: 0.9; }
+  35% { opacity: 0.35; }
+  100% { opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .power-block-fill {
+    transition: none;
+  }
+
+  .power-block.is-receiving::after,
+  .power-meter.is-ready .power-block {
+    animation: none;
+  }
+
+  .hud-particle {
+    display: none;
+  }
 }
 
 .combo-strip {
