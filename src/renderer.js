@@ -5,6 +5,7 @@ import {
   SAND_COLORS,
 } from './palette.js';
 import { drawPixelText } from './pixelUI.js';
+import { drawSandCells, getSandShade } from './sandGraphics.js';
 import {
   CELL_SIZE,
   CLEAR_DURATION,
@@ -168,11 +169,7 @@ export class SandRenderer {
             for (let gx = 0; gx < CELL_SIZE; gx++) {
               const x = baseX + gx;
               if (x < 0 || x >= GRID_W) continue;
-              const hash =
-                ((bx * 37 + by * 73 + gx * 17 + gy * 31 + piece.seed) * 2654435761) >>> 24;
-              let shadeIdx = hash & 3;
-              if (gx === 0 || gy === 0) shadeIdx = 0;
-              else if (gx === CELL_SIZE - 1 || gy === CELL_SIZE - 1) shadeIdx = 3;
+              const shadeIdx = getSandShade(bx, by, gx, gy, piece.seed, CELL_SIZE, true);
               buf[rowOff + x] = palette[shadeIdx];
             }
           }
@@ -408,9 +405,12 @@ export class SandRenderer {
   }
 }
 
-export function renderMiniPiece(canvas, spec, dimmed = false, highlighted = false) {
+export function renderMiniPiece(canvas, spec, _dimmed = false, highlighted = false) {
   if (!canvas) return;
-  const size = 28;
+  // A 32px logical buffer fits even the four-cell I piece. CSS scales it to
+  // the existing preview slots with nearest-neighbor rendering.
+  const size = 32;
+  const cellSize = 8;
   if (canvas.width !== size || canvas.height !== size) {
     canvas.width = size;
     canvas.height = size;
@@ -440,37 +440,44 @@ export function renderMiniPiece(canvas, spec, dimmed = false, highlighted = fals
     }
   }
 
-  const blockPx = 5;
-  const spanW = (maxX - minX + 1) * blockPx;
-  const spanH = (maxY - minY + 1) * blockPx;
+  const spanW = (maxX - minX + 1) * cellSize;
+  const spanH = (maxY - minY + 1) * cellSize;
   const offsetX = Math.floor((size - spanW) / 2);
   const offsetY = Math.floor((size - spanH) / 2);
-
-  ctx.globalAlpha = dimmed && !highlighted ? 0.45 : 1;
-
+  const cells = [];
   for (let y = minY; y <= maxY; y++) {
     for (let x = minX; x <= maxX; x++) {
       if (!matrix[y][x]) continue;
-      const bx = offsetX + (x - minX) * blockPx;
-      const by = offsetY + (y - minY) * blockPx;
-
-      for (let gy = 0; gy < blockPx; gy++) {
-        for (let gx = 0; gx < blockPx; gx++) {
-          const hash = ((x * 23 + y * 41 + gx * 11 + gy * 17 + spec.seed) * 2654435761) >>> 24;
-          let shade = hash & 3;
-          if (gx === 0 || gy === 0) shade = 0;
-          else if (gx === blockPx - 1 || gy === blockPx - 1) shade = 3;
-          ctx.fillStyle = highlighted ? colorInfo.glow : colorInfo.shades[shade];
-          ctx.fillRect(bx + gx, by + gy, 1, 1);
-        }
-      }
+      cells.push({
+        x: (x - minX) * cellSize,
+        y: (y - minY) * cellSize,
+        bx: x,
+        by: y,
+        seed: spec.seed,
+        color: spec.color,
+      });
     }
   }
 
+  // Previews always use full-strength in-game sand colors. The legacy dimmed
+  // argument remains in the signature for callers, but no longer washes them out.
+  ctx.globalAlpha = 1;
+  drawSandCells(ctx, cells, {
+    cellSize,
+    scale: 1,
+    offsetX,
+    offsetY,
+    color: spec.color,
+    falling: true,
+  });
+
   if (highlighted) {
-    ctx.strokeStyle = '#ffffff';
-    ctx.lineWidth = 1;
-    ctx.strokeRect(offsetX - 1, offsetY - 1, spanW + 2, spanH + 2);
+    // Highlight the objective with a thin outline, not a pale recolor of every grain.
+    ctx.fillStyle = colorInfo.glow;
+    ctx.fillRect(offsetX - 1, offsetY - 1, spanW + 2, 1);
+    ctx.fillRect(offsetX - 1, offsetY + spanH, spanW + 2, 1);
+    ctx.fillRect(offsetX - 1, offsetY, 1, spanH);
+    ctx.fillRect(offsetX + spanW, offsetY, 1, spanH);
   }
   ctx.globalAlpha = 1;
 }

@@ -398,13 +398,13 @@ function syncPreviews() {
   renderMiniPiece(
     ui.nextNextCanvas,
     engine.nextNextPiece,
-    true,
+    false,
     engine.nextNextPiece?.color === targetColor,
   );
   renderMiniPiece(
     ui.holdCanvas,
     engine.holdPiece,
-    !engine.canHold,
+    false,
     engine.holdPiece?.color === targetColor,
   );
 }

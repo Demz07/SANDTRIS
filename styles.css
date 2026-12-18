@@ -532,14 +532,13 @@ canvas {
   color: var(--jade);
 }
 
-.hud-particle {
+.hud-flight-canvas {
   position: fixed;
+  inset: 0;
   z-index: 100;
   display: block;
   pointer-events: none;
   image-rendering: pixelated;
-  box-shadow: 0 0 4px rgba(255, 255, 255, 0.45);
-  will-change: transform, opacity;
 }
 
 @keyframes power-ready-pulse {
@@ -563,7 +562,7 @@ canvas {
     animation: none;
   }
 
-  .hud-particle {
+  .hud-flight-canvas {
     display: none;
   }
 }

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'sandtris-pwa-v8';
+const CACHE_NAME = 'sandtris-pwa-v9';
 const PRECACHE_URLS = [
   './',
   './index.html',
@@ -21,6 +21,7 @@ const PRECACHE_URLS = [
   './src/palette.js',
   './src/pixelUI.js',
   './src/renderer.js',
+  './src/sandGraphics.js',
   './src/sandEngine.js',
 ];
 
