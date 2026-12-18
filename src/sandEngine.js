@@ -171,6 +171,7 @@ export class SandEngine {
     this.powerProgress = 0;
     this.powerQueued = false;
     this.powerTargetColor = 0;
+    this.lastPowerTargetColor = 0;
     this.powerMatchComplete = false;
     this.powerClearActive = false;
     this.powerClearWasClutch = false;
@@ -1100,13 +1101,17 @@ export class SandEngine {
   }
 
   _selectPowerTarget() {
-    // Prefer the second preview: after the next piece spawns, this color is
-    // still visible in the queue and the player can plan the required match.
-    const candidates = [this.nextNextPiece, this.nextPiece, this.activePiece, this.holdPiece];
-    const target = candidates.find(
-      (piece) => piece && piece.color >= 1 && piece.color <= this.activeColorCount,
-    );
-    this.powerTargetColor = target?.color || 1;
+    // Choose a fresh random color for each objective. Avoid the previous
+    // target when possible so consecutive objectives do not repeat it.
+    const colorCount = Math.max(1, this.activeColorCount);
+    const colors = Array.from({ length: colorCount }, (_, index) => index + 1);
+    const choices =
+      colorCount > 1 && this.lastPowerTargetColor
+        ? colors.filter((color) => color !== this.lastPowerTargetColor)
+        : colors;
+    const target = choices[Math.floor(Math.random() * choices.length)] || choices[0];
+    this.powerTargetColor = target;
+    this.lastPowerTargetColor = target;
     this.powerMatchComplete = false;
     this._ensurePowerTargetAvailable();
   }
@@ -1186,6 +1191,7 @@ export class SandEngine {
   }
 
   _finishPowerClear(removed, isClutch) {
+    this.lastPowerTargetColor = this.powerTargetColor || this.lastPowerTargetColor;
     this.powerProgress = 0;
     this.powerQueued = false;
     this.powerTargetColor = 0;
