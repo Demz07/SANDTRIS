@@ -223,6 +223,7 @@ export class SandEngine {
     this._spawnNextPiece();
     // Start with a real reserve piece and a two-piece preview queue.
     this.holdPiece = this._rollPiece();
+    this._selectPowerTarget();
     this._updateWallIndicators();
   }
 
@@ -756,6 +757,9 @@ export class SandEngine {
   _lockActivePiece(isHardDrop = false) {
     const piece = this.activePiece;
     if (!piece) return;
+    if (!this.powerTargetColor && !this.powerClearActive && !this.gameOver) {
+      this._selectPowerTarget();
+    }
 
     const py = Math.floor(piece.y);
     const size = piece.matrix.length;
@@ -870,14 +874,13 @@ export class SandEngine {
       }
     }
 
-    const powerMatch =
-      this.powerQueued &&
-      !this.powerMatchComplete &&
-      this.powerTargetColor === piece.color &&
+    const powerColorMatch =
       matchedColor &&
       blockCount > 0 &&
-      !overflowedTop;
-    if (matchedColor && blockCount > 0) {
+      !overflowedTop &&
+      this.powerTargetColor === piece.color;
+    const powerMatch = this.powerQueued && !this.powerMatchComplete && powerColorMatch;
+    if (powerColorMatch) {
       this._addPowerCharge(POWER_MATCH_CHARGE);
     }
     if (powerMatch) this._completePowerMatch();
@@ -1117,7 +1120,7 @@ export class SandEngine {
   }
 
   _ensurePowerTargetAvailable() {
-    if (!this.powerQueued || !this.powerTargetColor || this.powerMatchComplete || this.gameOver) return;
+    if (!this.powerTargetColor || this.powerMatchComplete || this.gameOver || this.powerClearActive) return;
     const inPreviews = [this.nextPiece, this.nextNextPiece].some(
       (piece) => piece?.color === this.powerTargetColor,
     );
@@ -1135,17 +1138,21 @@ export class SandEngine {
   _completePowerMatch() {
     if (!this.powerQueued || !this.powerTargetColor || this.powerMatchComplete) return false;
     this.powerMatchComplete = true;
+    // Require a fresh sand-settle window before releasing the clear.
+    this.sandNeedsCheck = true;
+    this.settleFrames = 0;
     this.callbacks.onPowerMatch?.(this.powerTargetColor);
     return true;
   }
 
   _addPowerCharge(amount) {
     if (this.gameOver || this.powerClearActive || amount <= 0) return;
+    if (!this.powerTargetColor) this._selectPowerTarget();
     const wasReady = this.powerProgress >= POWER_MAX;
     this.powerProgress = Math.min(POWER_MAX, this.powerProgress + amount);
     if (!wasReady && this.powerProgress >= POWER_MAX) {
       this.powerQueued = true;
-      this._selectPowerTarget();
+      this._ensurePowerTargetAvailable();
       this.callbacks.onPowerReady?.(this.powerTargetColor);
     }
   }
@@ -1560,12 +1567,6 @@ export class SandEngine {
       }
     }
 
-    // A full meter arms a color objective. Only a successful target match
-    // releases the screen clear, and any normal clear animation finishes first.
-    if (this.powerQueued && this.powerMatchComplete && this.clearTimer <= 0) {
-      this._startPowerClear();
-    }
-
     const moved1 = this._stepSandOnce();
     const moved2 = this._stepSandOnce();
     const totalMoved = moved1 + moved2;
@@ -1586,6 +1587,13 @@ export class SandEngine {
           this._consumeUnmatchedDropForChain();
         }
       }
+    }
+
+    // A completed target match releases the clear only after the sand has
+    // finished moving and any normal clear animation has finished.
+    const sandSettled = totalMoved === 0 && !this.sandNeedsCheck && this.clearTimer <= 0;
+    if (this.powerQueued && this.powerMatchComplete && sandSettled) {
+      this._startPowerClear();
     }
 
     if (this.activePiece && this.clearTimer <= 0) {

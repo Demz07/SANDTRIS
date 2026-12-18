@@ -310,7 +310,7 @@ export class SandRenderer {
       if (ly < 0 && ry < 0) continue;
       const isActiveColor = piece && piece.color === colorId;
       const isHint = engine.nearBridgeColor === colorId;
-      const isPowerTarget = engine.powerQueued && engine.powerTargetColor === colorId;
+      const isPowerTarget = !engine.powerClearActive && engine.powerTargetColor === colorId;
       const isNearBridge = isHint || isPowerTarget || (engine.colorMaxSpan && engine.colorMaxSpan[colorId] >= 0.55);
       const colorHex =
         isActiveColor || isNearBridge
