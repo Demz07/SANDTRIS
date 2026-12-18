@@ -83,6 +83,8 @@ test('a correct matched landing emits a positioned +5 charge snapshot', () => {
   assert.ok(Number.isFinite(events[0].y));
   assert.ok(events[0].x >= 0 && events[0].x <= GRID_W);
   assert.ok(events[0].y >= 0 && events[0].y <= GRID_H);
+  assert.equal(events[0].cells.length, 4);
+  assert.ok(events[0].cells.every((cell) => Number.isFinite(cell.x) && Number.isFinite(cell.y)));
 });
 
 test('wrong-color and unmatched landings emit no charge event', () => {

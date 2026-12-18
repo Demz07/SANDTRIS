@@ -1,3 +1,5 @@
+import { getSandShade } from './sandGraphics.js';
+
 export const CELL_SIZE = 8;
 export const MOVE_STEP = 4;
 export const MACRO_COLS = 13;
@@ -748,10 +750,7 @@ export class SandEngine {
   }
 
   _grainShade(bx, by, gx, gy, seed) {
-    const hash = ((bx * 37 + by * 73 + gx * 17 + gy * 31 + seed) * 2654435761) >>> 24;
-    if (gx === 0 || gy === 0) return hash % 2;
-    if (gx === CELL_SIZE - 1 || gy === CELL_SIZE - 1) return 2 + (hash % 2);
-    return hash % 4;
+    return getSandShade(bx, by, gx, gy, seed, CELL_SIZE);
   }
 
   _lockActivePiece(isHardDrop = false) {
@@ -771,6 +770,7 @@ export class SandEngine {
     let cxSum = 0;
     let cySum = 0;
     let blockCount = 0;
+    const landedCells = [];
 
     for (let by = 0; by < size; by++) {
       for (let bx = 0; bx < size; bx++) {
@@ -785,6 +785,7 @@ export class SandEngine {
           overflowedTop = true;
         }
 
+        let cellWritten = false;
         for (let gy = 0; gy < CELL_SIZE; gy++) {
           const y = baseY + gy;
           if (y < 0 || y >= GRID_H) continue;
@@ -799,8 +800,12 @@ export class SandEngine {
               // Outer/lower grains get slightly extra scatter energy for organic spreading
               const edgeBoost = gx === 0 || gx === CELL_SIZE - 1 ? 1 : 0;
               this.energyGrid[rowOff + x] = baseEnergy + edgeBoost;
+              cellWritten = true;
             }
           }
+        }
+        if (cellWritten) {
+          landedCells.push({ x: baseX, y: baseY, bx, by, seed: piece.seed });
         }
 
         const puffCount = isHardDrop ? 5 : 3;
@@ -888,6 +893,7 @@ export class SandEngine {
         color: piece.color,
         x: impactX,
         y: impactY,
+        cells: landedCells.map((cell) => ({ ...cell })),
       });
     }
     if (powerMatch) this._completePowerMatch();
@@ -1177,6 +1183,9 @@ export class SandEngine {
       color: meta.color || this.powerTargetColor || 1,
       x: Number.isFinite(meta.x) ? meta.x : GRID_W / 2,
       y: Number.isFinite(meta.y) ? meta.y : GRID_H / 2,
+      cells: Array.isArray(meta.cells)
+        ? meta.cells.map((cell) => ({ ...cell }))
+        : [],
       amount: appliedAmount,
       requestedAmount: amount,
       previousProgress,

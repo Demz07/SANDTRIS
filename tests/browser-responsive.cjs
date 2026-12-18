@@ -394,7 +394,9 @@ async function stagePowerLanding(page, { target, color, pileColor }) {
         matched,
         progress: engine.powerProgress,
         displayed: window.__sandtrisHud.progress,
-        particles: document.querySelectorAll('.hud-particle').length,
+        grains: window.__sandtrisHud.activeFlight?.grains.length || 0,
+        boardGrains: engine.colorGrid.reduce((count, value) => count + (value ? 1 : 0), 0),
+        canvases: document.querySelectorAll('.hud-flight-canvas').length,
         fill: document.querySelector('[data-power-block="0"]').style.getPropertyValue('--block-fill'),
       };
     },
@@ -423,18 +425,20 @@ async function checkPowerBlockAnimations(browser) {
   assert.equal(flight.progress, 5);
   assert.equal(flight.displayed, 0);
   assert.equal(flight.fill, '0%');
-  assert.ok(flight.particles > 0, 'a correct match starts HUD particles');
+  assert.ok(flight.canvases > 0, 'a correct match starts the HUD sand flight');
+  assert.equal(flight.grains, 256, 'the whole four-cell O piece flies as sand grains');
+  assert.equal(flight.boardGrains, 384, 'the cosmetic flight leaves the board sand intact');
 
-  // Restarting in flight must cancel both the particles and the queued fill.
+  // Restarting in flight must cancel both the sand canvas and the queued fill.
   await restartGame(page);
   const reset = await page.evaluate(() => ({
-    particles: document.querySelectorAll('.hud-particle').length,
+    canvases: document.querySelectorAll('.hud-flight-canvas').length,
     fills: Array.from(document.querySelectorAll('.power-block')).map((block) =>
       block.style.getPropertyValue('--block-fill'),
     ),
     progress: window.__sandtrisEngine.powerProgress,
   }));
-  assert.equal(reset.particles, 0);
+  assert.equal(reset.canvases, 0);
   assert.equal(reset.progress, 0);
   assert.ok(reset.fills.every((fill) => fill === '0%'));
 
@@ -443,7 +447,7 @@ async function checkPowerBlockAnimations(browser) {
     const block = document.querySelector('[data-power-block="0"]');
     return (
       block.style.getPropertyValue('--block-fill') === '20%' &&
-      document.querySelectorAll('.hud-particle').length === 0
+      document.querySelectorAll('.hud-flight-canvas').length === 0
     );
   });
   const arrived = await page.evaluate(() => ({
@@ -461,17 +465,17 @@ async function checkPowerBlockAnimations(browser) {
   const wrong = await stagePowerLanding(page, { target: 1, color: 2, pileColor: 2 });
   assert.equal(wrong.matched, true);
   assert.equal(wrong.progress, 0);
-  assert.equal(wrong.particles, 0);
+  assert.equal(wrong.canvases, 0);
   assert.equal(wrong.fill, '0%');
 
   await restartGame(page);
   const unmatched = await stagePowerLanding(page, { target: 1, color: 1, pileColor: 2 });
   assert.equal(unmatched.matched, false);
   assert.equal(unmatched.progress, 0);
-  assert.equal(unmatched.particles, 0);
+  assert.equal(unmatched.canvases, 0);
   assert.equal(unmatched.fill, '0%');
   await page.waitForTimeout(80);
-  assert.equal(await page.locator('.hud-particle').count(), 0);
+  assert.equal(await page.locator('.hud-flight-canvas').count(), 0);
 
   await restartGame(page);
   const queued = await page.evaluate(() => {
@@ -488,16 +492,16 @@ async function checkPowerBlockAnimations(browser) {
     return {
       pending: window.__sandtrisHud.pending.length,
       displayed: window.__sandtrisHud.progress,
-      particles: document.querySelectorAll('.hud-particle').length,
+      canvases: document.querySelectorAll('.hud-flight-canvas').length,
     };
   });
   assert.equal(queued.pending, 2);
   assert.equal(queued.displayed, 0);
-  assert.ok(queued.particles > 0);
+  assert.ok(queued.canvases > 0);
   await page.waitForFunction(() =>
     window.__sandtrisHud.progress === 10 &&
     window.__sandtrisHud.pending.length === 0 &&
-    document.querySelectorAll('.hud-particle').length === 0,
+    document.querySelectorAll('.hud-flight-canvas').length === 0,
   );
   const queuedArrived = await page.evaluate(() => ({
     engine: window.__sandtrisEngine.powerProgress,
@@ -520,7 +524,8 @@ async function checkReducedMotionPowerBlock(browser) {
   await page.click('#btn-start');
   const result = await stagePowerLanding(page, { target: 2, color: 2, pileColor: 2 });
   assert.equal(result.matched, true);
-  assert.equal(result.particles, 0);
+  assert.equal(result.canvases, 0);
+  assert.equal(result.grains, 0);
   assert.equal(result.displayed, 5);
   assert.equal(result.fill, '20%');
   assert.equal(

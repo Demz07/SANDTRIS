@@ -1,5 +1,6 @@
 import { SAND_COLORS } from './palette.js';
-import { GRID_H, GRID_W, POWER_MAX } from './sandEngine.js';
+import { getSandShade } from './sandGraphics.js';
+import { CELL_SIZE, GRID_H, GRID_W, POWER_MAX } from './sandEngine.js';
 
 export const POWER_BLOCK_COUNT = 4;
 export const POWER_BLOCK_CHARGE = POWER_MAX / POWER_BLOCK_COUNT;
@@ -28,8 +29,8 @@ function colorInfo(color) {
 }
 
 /**
- * DOM-only presentation for the power meter. Charge events contain snapshots
- * of engine progress; this class never adds or removes power itself.
+ * DOM/canvas presentation for the power meter. Charge events contain snapshots
+ * of engine progress and landed cells; this class never changes power itself.
  */
 export class HudEffects {
   constructor({ gameCanvas, meter }) {
@@ -38,6 +39,7 @@ export class HudEffects {
     this.blocks = Array.from(meter.querySelectorAll('.power-block'));
     this.pending = [];
     this.activeFlight = null;
+    // Each active flight owns one full-viewport canvas and one RAF loop.
     this.animations = new Set();
     this.particles = new Set();
     this.pulseTimers = new Map();
@@ -54,6 +56,12 @@ export class HudEffects {
       this.reducedMotion = event.matches;
       if (this.reducedMotion) this.flushPending();
     });
+    this.resizeHandler = () => {
+      // Viewport changes invalidate screen-space coordinates. Finish the
+      // cosmetic queue immediately rather than leaving a stale flight behind.
+      if (this.activeFlight || this.pending.length > 0) this.flushPending();
+    };
+    if (typeof window !== 'undefined') window.addEventListener?.('resize', this.resizeHandler);
     this.render();
   }
 
@@ -133,6 +141,7 @@ export class HudEffects {
         const flight = this.startFlight(event);
         if (flight) {
           this.activeFlight = flight;
+          this.runFlight(flight);
           return;
         }
       }
@@ -180,15 +189,15 @@ export class HudEffects {
 
   clearFlights() {
     this.generation += 1;
-    for (const animation of [...this.animations]) {
+    for (const flight of [...this.animations]) {
       try {
-        animation.cancel();
+        flight.cancel();
       } catch {
-        // An already-finished animation may not be cancellable.
+        // A finished RAF may already have been cancelled by the browser.
       }
     }
     this.animations.clear();
-    for (const particle of this.particles) particle.remove();
+    for (const canvas of this.particles) canvas.remove();
     this.particles.clear();
     this.activeFlight = null;
   }
@@ -198,101 +207,187 @@ export class HudEffects {
       !this.reducedMotion &&
       typeof document !== 'undefined' &&
       Boolean(document.body) &&
+      typeof window !== 'undefined' &&
+      typeof window.requestAnimationFrame === 'function' &&
+      typeof window.cancelAnimationFrame === 'function' &&
       Boolean(this.gameCanvas) &&
-      typeof Element !== 'undefined' &&
-      typeof Element.prototype.animate === 'function' &&
       Number.isFinite(event.x) &&
       Number.isFinite(event.y) &&
       event.progress > 0 &&
-      this.particles.size < 48
+      this.particles.size === 0
     );
   }
 
+  flightCells(event) {
+    if (Array.isArray(event.cells) && event.cells.length > 0) {
+      return event.cells.filter(
+        (cell) =>
+          Number.isFinite(cell.x) &&
+          Number.isFinite(cell.y) &&
+          cell.x >= 0 &&
+          cell.x < GRID_W &&
+          cell.y >= 0 &&
+          cell.y < GRID_H,
+      );
+    }
+    // Older/direct charge callers do not have cell metadata. A single textured
+    // cell keeps their cosmetic fallback useful without inventing power.
+    const x = Math.max(
+      0,
+      Math.min(GRID_W - CELL_SIZE, Math.floor(event.x / CELL_SIZE) * CELL_SIZE),
+    );
+    const y = Math.max(
+      0,
+      Math.min(GRID_H - CELL_SIZE, Math.floor(event.y / CELL_SIZE) * CELL_SIZE),
+    );
+    return [{ x, y, bx: 0, by: 0, seed: 0 }];
+  }
+
   startFlight(event) {
-    const source = this.toViewport(event.x, event.y);
+    const rect = this.gameCanvas.getBoundingClientRect();
     const block = this.blocks[getPowerBlockIndex(event.progress)];
-    if (!source || !block) return null;
+    if (!block || rect.width <= 0 || rect.height <= 0) return null;
     const target = block.getBoundingClientRect();
     if (target.width <= 0 || target.height <= 0) return null;
 
-    const info = colorInfo(event.color);
-    const count = 6;
-    const flight = {
-      event,
-      generation: this.generation,
-      animations: [],
-      particles: [],
-      finished: false,
-    };
-
-    try {
-      for (let index = 0; index < count; index += 1) {
-        const particle = document.createElement('span');
-        particle.className = 'hud-particle';
-        particle.setAttribute('aria-hidden', 'true');
-        particle.style.left = `${source.x}px`;
-        particle.style.top = `${source.y}px`;
-        particle.style.width = `${index % 2 === 0 ? 4 : 3}px`;
-        particle.style.height = `${index % 2 === 0 ? 4 : 3}px`;
-        particle.style.background =
-          index % 4 === 0 ? '#ffffff' : index % 3 === 0 ? info.glow : info.hex;
-        document.body.appendChild(particle);
-        flight.particles.push(particle);
-        this.particles.add(particle);
-
-        const endX = target.left + target.width / 2 + (index - (count - 1) / 2) * 2;
-        const endY = target.top + target.height / 2;
-        const controlX =
-          (source.x + endX) / 2 + (index % 2 === 0 ? -1 : 1) * (14 + (index % 3) * 4);
-        const controlY = Math.min(source.y, endY) - 24 - (index % 3) * 7;
-        const frames = [0, 0.25, 0.5, 0.75, 1].map((t) => {
-          const oneMinus = 1 - t;
-          const x =
-            oneMinus * oneMinus * source.x +
-            2 * oneMinus * t * controlX +
-            t * t * endX;
-          const y =
-            oneMinus * oneMinus * source.y +
-            2 * oneMinus * t * controlY +
-            t * t * endY;
-          return {
-            transform: `translate(${x - source.x}px, ${y - source.y}px) scale(${1 - t * 0.65})`,
-            opacity: t === 1 ? 0 : 1,
-          };
-        });
-        const animation = particle.animate(frames, {
-          duration: 280 + index * 24,
-          delay: index * 32,
-          easing: 'linear',
-          fill: 'forwards',
-        });
-        flight.animations.push(animation);
-        this.animations.add(animation);
-        const cleanup = () => {
-          particle.remove();
-          this.particles.delete(particle);
-          this.animations.delete(animation);
-        };
-        animation.onfinish = () => {
-          cleanup();
-          if (index === count - 1) this.finishFlight(flight);
-        };
-        animation.oncancel = cleanup;
-      }
-      return flight;
-    } catch {
-      for (const animation of flight.animations) {
-        try {
-          animation.cancel();
-        } catch {
-          // Ignore cleanup failures during a unsupported Web Animations API.
+    const cells = this.flightCells(event);
+    const grains = [];
+    const grainW = rect.width / GRID_W;
+    const grainH = rect.height / GRID_H;
+    let index = 0;
+    for (const cell of cells) {
+      for (let gy = 0; gy < CELL_SIZE; gy++) {
+        for (let gx = 0; gx < CELL_SIZE; gx++) {
+          const x = cell.x + gx;
+          const y = cell.y + gy;
+          if (x < 0 || x >= GRID_W || y < 0 || y >= GRID_H) continue;
+          const shade = getSandShade(
+            cell.bx || 0,
+            cell.by || 0,
+            gx,
+            gy,
+            cell.seed || 0,
+            CELL_SIZE,
+          );
+          const sx = rect.left + (x / GRID_W) * rect.width;
+          const sy = rect.top + (y / GRID_H) * rect.height;
+          const tx = target.left + target.width * (0.2 + 0.6 * (((index * 37) % 101) / 100));
+          const ty = target.top + target.height * (0.2 + 0.6 * (((index * 61) % 101) / 100));
+          grains.push({
+            sx,
+            sy,
+            tx,
+            ty,
+            controlX: (sx + tx) / 2 + ((index % 5) - 2) * 4,
+            controlY: Math.min(sy, ty) - 18 - (index % 4) * 5,
+            shade,
+            delay: (index % 16) * 4 + Math.floor(index / 16) * 2,
+            duration: 300 + (index % 7) * 18,
+            sizeX: grainW,
+            sizeY: grainH,
+            index,
+          });
+          index += 1;
         }
       }
-      for (const particle of flight.particles) particle.remove();
-      for (const animation of flight.animations) this.animations.delete(animation);
-      for (const particle of flight.particles) this.particles.delete(particle);
+    }
+    if (grains.length === 0) return null;
+
+    let canvas;
+    let flight;
+    try {
+      canvas = document.createElement('canvas');
+      canvas.className = 'hud-flight-canvas';
+      canvas.setAttribute('aria-hidden', 'true');
+      const width = Math.max(1, window.innerWidth);
+      const height = Math.max(1, window.innerHeight);
+      const dpr = Math.min(2, Math.max(1, window.devicePixelRatio || 1));
+      canvas.width = Math.round(width * dpr);
+      canvas.height = Math.round(height * dpr);
+      canvas.style.width = `${width}px`;
+      canvas.style.height = `${height}px`;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return null;
+      ctx.imageSmoothingEnabled = false;
+      document.body.appendChild(canvas);
+
+      let duration = 0;
+      for (const grain of grains) duration = Math.max(duration, grain.delay + grain.duration);
+      flight = {
+        event,
+        generation: this.generation,
+        canvas,
+        ctx,
+        dpr,
+        grains,
+        duration: duration + 60,
+        startedAt: 0,
+        raf: 0,
+        finished: false,
+        cancel: () => {
+          if (flight.raf) window.cancelAnimationFrame(flight.raf);
+        },
+      };
+      this.animations.add(flight);
+      this.particles.add(canvas);
+      return flight;
+    } catch {
+      if (flight) flight.cancel();
+      canvas?.remove();
+      if (flight) this.animations.delete(flight);
+      if (canvas) this.particles.delete(canvas);
       return null;
     }
+  }
+
+  runFlight(flight) {
+    flight.startedAt = window.performance.now();
+    this.drawFlight(flight, 0);
+    const tick = (now) => {
+      if (
+        flight.finished ||
+        flight.generation !== this.generation ||
+        this.activeFlight !== flight
+      ) {
+        return;
+      }
+      const elapsed = now - flight.startedAt;
+      this.drawFlight(flight, elapsed);
+      if (elapsed >= flight.duration) this.finishFlight(flight);
+      else flight.raf = window.requestAnimationFrame(tick);
+    };
+    flight.raf = window.requestAnimationFrame(tick);
+  }
+
+  drawFlight(flight, elapsed) {
+    const { ctx, canvas, dpr } = flight;
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.restore();
+    ctx.save();
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.imageSmoothingEnabled = false;
+    const info = colorInfo(flight.event.color);
+    for (const grain of flight.grains) {
+      const t = Math.max(0, Math.min(1, (elapsed - grain.delay) / grain.duration));
+      if (t >= 1) continue;
+      const eased = t * t * (3 - 2 * t);
+      const oneMinus = 1 - eased;
+      const x =
+        oneMinus * oneMinus * grain.sx +
+        2 * oneMinus * eased * grain.controlX +
+        eased * eased * grain.tx;
+      const y =
+        oneMinus * oneMinus * grain.sy +
+        2 * oneMinus * eased * grain.controlY +
+        eased * eased * grain.ty;
+      const scale = 1 - eased * 0.45;
+      ctx.globalAlpha = eased > 0.85 ? (1 - eased) / 0.15 : 1;
+      ctx.fillStyle = grain.index % 31 === 0 && eased < 0.2 ? '#ffffff' : info.shades[grain.shade];
+      ctx.fillRect(x, y, Math.max(1, grain.sizeX * scale), Math.max(1, grain.sizeY * scale));
+    }
+    ctx.restore();
   }
 
   finishFlight(flight) {
@@ -304,11 +399,10 @@ export class HudEffects {
       return;
     }
     flight.finished = true;
-    for (const animation of flight.animations) this.animations.delete(animation);
-    for (const particle of flight.particles) {
-      particle.remove();
-      this.particles.delete(particle);
-    }
+    if (flight.raf) window.cancelAnimationFrame(flight.raf);
+    this.animations.delete(flight);
+    flight.canvas.remove();
+    this.particles.delete(flight.canvas);
     this.activeFlight = null;
     const index = this.pending.indexOf(flight.event);
     if (index >= 0) this.pending.splice(index, 1);
