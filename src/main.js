@@ -339,12 +339,13 @@ function powerColorLabel(color) {
 function refreshIdleBanner() {
   const chainActive = gameState === 'playing' && engine.chain >= 1 && engine.chainDropsLeft > 0;
   const hintActive = gameState === 'playing' && engine.nearBridgeColor > 0;
-  const powerArmed = gameState === 'playing' && engine.powerQueued && engine.powerTargetColor > 0;
+  const powerTargetActive =
+    gameState === 'playing' && engine.powerTargetColor > 0 && !engine.powerClearActive;
   let text = 'BRIDGE L-TO-R';
   let isHot = false;
   let isAmethyst = false;
 
-  if (powerArmed) {
+  if (powerTargetActive) {
     text = engine.powerMatchComplete
       ? 'POWER CLEAR READY!'
       : `MATCH ${powerColorLabel(engine.powerTargetColor)}`;
@@ -388,7 +389,7 @@ function updateComboBanner(chain, grainCount) {
 }
 
 function syncPreviews() {
-  const targetColor = engine.powerQueued ? engine.powerTargetColor : 0;
+  const targetColor = engine.powerClearActive ? 0 : engine.powerTargetColor;
   renderMiniPiece(ui.nextCanvas, engine.nextPiece, false, engine.nextPiece?.color === targetColor);
   renderMiniPiece(
     ui.nextNextCanvas,
@@ -407,8 +408,9 @@ function syncPreviews() {
 function syncPowerHud() {
   const progress = Math.round(engine.powerProgress);
   const ready = engine.powerProgress >= POWER_MAX;
-  const armed = engine.powerQueued && engine.powerTargetColor > 0;
-  const targetText = armed
+  const hasTarget = engine.powerTargetColor > 0 && !engine.powerClearActive;
+  const armed = engine.powerQueued && hasTarget;
+  const targetText = hasTarget
     ? engine.powerMatchComplete
       ? 'READY!'
       : `MATCH ${powerColorLabel(engine.powerTargetColor)}`
@@ -419,21 +421,27 @@ function syncPowerHud() {
     ui.powerVal.textContent = targetText;
     ui.powerTrack.setAttribute('aria-valuenow', String(progress));
   }
-  ui.powerVal.classList.toggle('is-target', armed);
+  ui.powerVal.classList.toggle('is-target', hasTarget);
   ui.powerMeter.classList.toggle('is-ready', ready);
-  ui.powerMeter.classList.toggle('is-armed', armed);
+  ui.powerMeter.classList.toggle('is-armed', hasTarget);
   ui.powerMeter.classList.toggle('is-match-complete', armed && engine.powerMatchComplete);
   ui.powerTrack.setAttribute(
     'aria-valuetext',
-    armed
+    hasTarget
       ? engine.powerMatchComplete
-        ? 'Power clear ready'
-        : `Match ${powerColorLabel(engine.powerTargetColor)} to clear the screen`
+        ? 'Power clear ready after the sand settles'
+        : engine.powerQueued
+          ? `Match ${powerColorLabel(engine.powerTargetColor)} to activate the screen clear after the sand settles`
+          : `Match ${powerColorLabel(engine.powerTargetColor)} on a matching pile to charge the power meter`
       : `${progress}%`,
   );
-  ui.powerMeter.title = armed
-    ? `Match ${powerColorLabel(engine.powerTargetColor)} on a matching pile to activate the screen clear`
-    : 'Charge with matched landings and wall-to-wall bridge clears';
+  ui.powerMeter.title = hasTarget
+    ? engine.powerMatchComplete
+      ? 'Power clear pending: waiting for the sand to settle'
+      : engine.powerQueued
+        ? `Match ${powerColorLabel(engine.powerTargetColor)} on a matching pile to activate the screen clear after the sand settles`
+        : `Match ${powerColorLabel(engine.powerTargetColor)} on a matching pile to charge the power meter`
+    : 'Charge with matching landings and wall-to-wall bridge clears';
 }
 
 function syncHud(dt = 0.016) {

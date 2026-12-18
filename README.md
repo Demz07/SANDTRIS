@@ -14,7 +14,7 @@ Open `http://localhost:8000`.
 
 ## Power clear
 
-Matched landings charge the power meter by 5, and wall-to-wall bridge clears charge it by 25. At 100%, the meter arms a randomly selected color objective instead of clearing automatically. Each new objective avoids the previous target color when another active color is available. The requested color is guaranteed in the next two previews and highlighted in the HUD and queue. Land that color on a matching pile to activate the screen clear; wrong or unmatched landings leave the objective armed. A successful clear keeps the 500-point bonus.
+Each power cycle randomly selects a target color, avoiding the previous target when another active color is available. Matching landings of that color charge the power meter by 5; wall-to-wall bridge clears retain their separate 25-point charge. The target is guaranteed in the next two previews and highlighted in the HUD and queue while the meter fills. At 100%, land that color on a matching pile to mark the clear ready; the screen clear starts only after the sand physics has settled and any normal clear animation has finished. Wrong-color matched landings do not charge or activate the objective, and a successful clear keeps the 500-point bonus.
 
 ## Tests
 

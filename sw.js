@@ -1,4 +1,4 @@
-const CACHE_NAME = 'sandtris-pwa-v6';
+const CACHE_NAME = 'sandtris-pwa-v7';
 const PRECACHE_URLS = [
   './',
   './index.html',

@@ -241,13 +241,26 @@ async function checkLivePowerClear(browser) {
     engine.clearTimer = 0;
     engine.powerProgress = 0;
     engine.powerQueued = false;
-    engine.powerTargetColor = 0;
-    engine.lastPowerTargetColor = 0;
     engine.powerMatchComplete = false;
-    engine._addPowerCharge(100);
+    engine._addPowerCharge(5);
     engine.sandNeedsCheck = false;
     engine._updateWallIndicators();
   });
+  await page.waitForFunction(() => {
+    const engine = window.__sandtrisEngine;
+    return (
+      !engine.powerQueued &&
+      engine.powerTargetColor > 0 &&
+      document.querySelector('#power-val').textContent.startsWith('MATCH')
+    );
+  });
+  const charging = await page.evaluate(() => ({
+    target: window.__sandtrisEngine.powerTargetColor,
+    hud: document.querySelector('#power-val').textContent,
+  }));
+  assert.ok(charging.target > 0);
+  assert.match(charging.hud, /^MATCH /);
+  await page.evaluate(() => window.__sandtrisEngine._addPowerCharge(95));
   await page.waitForFunction(() => {
     const engine = window.__sandtrisEngine;
     return (
@@ -264,6 +277,7 @@ async function checkLivePowerClear(browser) {
   }));
   assert.equal(armed.clears, 0);
   assert.ok(armed.target > 0);
+  assert.equal(armed.target, charging.target);
   assert.match(armed.hud, /^MATCH /);
   assert.match(armed.aria, /Match/);
   await page.waitForTimeout(100);
