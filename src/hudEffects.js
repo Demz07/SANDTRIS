@@ -112,8 +112,14 @@ export class HudEffects {
 
   charge(event) {
     if (!event || !Number.isFinite(event.progress)) return;
-    const snapshot = { ...event, progress: clampProgress(event.progress) };
-    // Ignore stale non-match events, but retain a target match at 100% so its
+    const snapshot = {
+      ...event,
+      progress: clampProgress(event.progress),
+      cells: Array.isArray(event.cells)
+        ? event.cells.map((cell) => ({ ...cell }))
+        : [],
+    };
+    // Ignore stale non-charge events, but retain a target match at 100% so its
     // arrival can still provide the ready pulse.
     if (snapshot.source !== 'match' && snapshot.amount <= 0) return;
     this.observedProgress = Math.max(this.observedProgress, snapshot.progress);
@@ -137,7 +143,7 @@ export class HudEffects {
     if (this.activeFlight) return;
     while (this.pending.length > 0) {
       const event = this.pending[0];
-      if (event.source === 'match' && this.canFly(event)) {
+      if ((event.source === 'match' || event.source === 'bridge') && this.canFly(event)) {
         const flight = this.startFlight(event);
         if (flight) {
           this.activeFlight = flight;
@@ -154,7 +160,11 @@ export class HudEffects {
     const previous = this.displayedProgress;
     const next = clampProgress(event.progress);
     if (next < previous) return;
-    const color = Number.isFinite(event.color) ? event.color : this.blockColors[0] || 1;
+    const color = Number.isFinite(event.fillColor)
+      ? event.fillColor
+      : Number.isFinite(event.color)
+        ? event.color
+        : this.blockColors[0] || 1;
 
     // Recolor only blocks touched by this charge. A charge crossing a boundary
     // can touch two slots without recoloring an already completed slot.
@@ -255,12 +265,47 @@ export class HudEffects {
     const grainW = rect.width / GRID_W;
     const grainH = rect.height / GRID_H;
     let index = 0;
+
+    const addGrain = (x, y, shade, color) => {
+      if (x < 0 || x >= GRID_W || y < 0 || y >= GRID_H) return;
+      const sx = rect.left + (x / GRID_W) * rect.width;
+      const sy = rect.top + (y / GRID_H) * rect.height;
+      const tx = target.left + target.width * (0.2 + 0.6 * (((index * 37) % 101) / 100));
+      const ty = target.top + target.height * (0.2 + 0.6 * (((index * 61) % 101) / 100));
+      grains.push({
+        sx,
+        sy,
+        tx,
+        ty,
+        controlX: (sx + tx) / 2 + ((index % 5) - 2) * 4,
+        controlY: Math.min(sy, ty) - 18 - (index % 4) * 5,
+        color: Number.isFinite(color) ? color : event.color || 1,
+        shade: Number.isFinite(shade)
+          ? Math.max(0, Math.min(3, Math.floor(shade)))
+          : 0,
+        delay: (index % 16) * 4 + Math.floor(index / 16) * 2,
+        duration: 300 + (index % 7) * 18,
+        sizeX: grainW,
+        sizeY: grainH,
+        index,
+      });
+      index += 1;
+    };
+
     for (const cell of cells) {
+      const color = Number.isFinite(cell.color) ? cell.color : event.color || 1;
+      if (cell.grain) {
+        // Bridge cells are individual settled grains, not 8x8 piece blocks.
+        const shade = Number.isFinite(cell.shade)
+          ? cell.shade
+          : getSandShade(cell.x, cell.y, 0, 0, 0, CELL_SIZE);
+        addGrain(cell.x, cell.y, shade, color);
+        continue;
+      }
       for (let gy = 0; gy < CELL_SIZE; gy++) {
         for (let gx = 0; gx < CELL_SIZE; gx++) {
           const x = cell.x + gx;
           const y = cell.y + gy;
-          if (x < 0 || x >= GRID_W || y < 0 || y >= GRID_H) continue;
           const shade = getSandShade(
             cell.bx || 0,
             cell.by || 0,
@@ -269,25 +314,7 @@ export class HudEffects {
             cell.seed || 0,
             CELL_SIZE,
           );
-          const sx = rect.left + (x / GRID_W) * rect.width;
-          const sy = rect.top + (y / GRID_H) * rect.height;
-          const tx = target.left + target.width * (0.2 + 0.6 * (((index * 37) % 101) / 100));
-          const ty = target.top + target.height * (0.2 + 0.6 * (((index * 61) % 101) / 100));
-          grains.push({
-            sx,
-            sy,
-            tx,
-            ty,
-            controlX: (sx + tx) / 2 + ((index % 5) - 2) * 4,
-            controlY: Math.min(sy, ty) - 18 - (index % 4) * 5,
-            shade,
-            delay: (index % 16) * 4 + Math.floor(index / 16) * 2,
-            duration: 300 + (index % 7) * 18,
-            sizeX: grainW,
-            sizeY: grainH,
-            index,
-          });
-          index += 1;
+          addGrain(x, y, shade, color);
         }
       }
     }
@@ -368,8 +395,8 @@ export class HudEffects {
     ctx.save();
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.imageSmoothingEnabled = false;
-    const info = colorInfo(flight.event.color);
     for (const grain of flight.grains) {
+      const info = colorInfo(grain.color || flight.event.color);
       const t = Math.max(0, Math.min(1, (elapsed - grain.delay) / grain.duration));
       if (t >= 1) continue;
       const eased = t * t * (3 - 2 * t);
@@ -384,7 +411,9 @@ export class HudEffects {
         eased * eased * grain.ty;
       const scale = 1 - eased * 0.45;
       ctx.globalAlpha = eased > 0.85 ? (1 - eased) / 0.15 : 1;
-      ctx.fillStyle = grain.index % 31 === 0 && eased < 0.2 ? '#ffffff' : info.shades[grain.shade];
+      const sparkle =
+        flight.event.source === 'match' && grain.index % 31 === 0 && eased < 0.2;
+      ctx.fillStyle = sparkle ? '#ffffff' : info.shades[grain.shade];
       ctx.fillRect(x, y, Math.max(1, grain.sizeX * scale), Math.max(1, grain.sizeY * scale));
     }
     ctx.restore();

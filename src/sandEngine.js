@@ -805,7 +805,7 @@ export class SandEngine {
           }
         }
         if (cellWritten) {
-          landedCells.push({ x: baseX, y: baseY, bx, by, seed: piece.seed });
+          landedCells.push({ x: baseX, y: baseY, bx, by, seed: piece.seed, color: piece.color });
         }
 
         const puffCount = isHardDrop ? 5 : 3;
@@ -891,6 +891,7 @@ export class SandEngine {
       this._addPowerCharge(POWER_MATCH_CHARGE, {
         source: 'match',
         color: piece.color,
+        fillColor: this.powerTargetColor,
         x: impactX,
         y: impactY,
         cells: landedCells.map((cell) => ({ ...cell })),
@@ -1034,6 +1035,7 @@ export class SandEngine {
     let sumY = 0;
     let dominantColor = 1;
     let maxColorCount = 0;
+    const clearedCells = [];
 
     const dirs = [
       [1, 0],
@@ -1081,9 +1083,20 @@ export class SandEngine {
       if (touchesLeft && touchesRight && compLen >= MIN_BRIDGE_GRAINS) {
         for (let i = 0; i < compLen; i++) {
           const idx = this.componentBuf[i];
+          const x = idx % GRID_W;
+          const y = Math.floor(idx / GRID_W);
           this.clearMask[idx] = 1;
-          sumX += idx % GRID_W;
-          sumY += Math.floor(idx / GRID_W);
+          // This is a one-grain board cell, unlike the 8x8 landed-piece cells.
+          // Snapshot it before the normal clear animation removes the source.
+          clearedCells.push({
+            x,
+            y,
+            color: this.colorGrid[idx],
+            shade: this.shadeGrid[idx],
+            grain: true,
+          });
+          sumX += x;
+          sumY += y;
         }
         totalMatched += compLen;
         if (compLen > maxColorCount) {
@@ -1114,6 +1127,7 @@ export class SandEngine {
         color: dominantColor,
         x: this.clearCentroidX,
         y: this.clearCentroidY,
+        cells: clearedCells,
       });
       return true;
     }
@@ -1176,11 +1190,16 @@ export class SandEngine {
       this.callbacks.onPowerReady?.(this.powerTargetColor);
     }
 
-    // Charge events are snapshots, not a second power state. The HUD uses them
-    // for cosmetic flights and pulses; the engine remains the source of truth.
+    // Charge events are snapshots, not a second power state. Source color and
+    // HUD fill color are separate: bridge sand keeps its own colors, while
+    // blocks always use the target/match color captured for this charge.
+    const fillColor = Number.isFinite(meta.fillColor)
+      ? meta.fillColor
+      : this.powerTargetColor || meta.color || 1;
     const event = {
       source: meta.source || 'other',
-      color: meta.color || this.powerTargetColor || 1,
+      color: meta.color || fillColor,
+      fillColor,
       x: Number.isFinite(meta.x) ? meta.x : GRID_W / 2,
       y: Number.isFinite(meta.y) ? meta.y : GRID_H / 2,
       cells: Array.isArray(meta.cells)
