@@ -11,6 +11,7 @@ import {
 } from './pixelUI.js';
 import { renderMiniPiece, SandRenderer } from './renderer.js';
 import { calculatePlayfieldSize } from './layout.js';
+import { HudEffects } from './hudEffects.js';
 import { SAND_COLORS } from './palette.js';
 import { GRID_H, GRID_W, POWER_MAX, SandEngine } from './sandEngine.js';
 
@@ -39,7 +40,6 @@ const ui = {
   comboBadge: document.getElementById('combo-badge'),
   powerMeter: document.getElementById('power-meter'),
   powerTrack: document.getElementById('power-track'),
-  powerFill: document.getElementById('power-fill'),
   powerVal: document.getElementById('power-val'),
 
   overlayTitle: document.getElementById('overlay-title'),
@@ -204,6 +204,7 @@ function spawnScoreChip(amount, kind = 'clear', combo = 1) {
   setTimeout(() => chip.remove(), 920);
 }
 
+let hudEffects;
 const engine = new SandEngine({
   onMove: (pan) => audio.playMove(pan),
   onRotate: (pan) => audio.playRotate(pan),
@@ -247,6 +248,8 @@ const engine = new SandEngine({
       refreshIdleBanner();
     }
   },
+  onPowerCharge: (event) => hudEffects?.charge(event),
+  onPowerReset: () => hudEffects?.reset(),
   onPowerReady: (color) => {
     const colorInfo = SAND_COLORS[color];
     showSpecialBanner(colorInfo ? `MATCH ${colorInfo.name.toUpperCase()}!` : 'POWER LOCKED!', 'is-amethyst');
@@ -291,6 +294,7 @@ const engine = new SandEngine({
   },
 });
 
+hudEffects = new HudEffects({ gameCanvas: ui.gameCanvas, meter: ui.powerMeter });
 const renderer = new SandRenderer(ui.gameCanvas);
 
 const controls = new InputController({
@@ -407,7 +411,6 @@ function syncPreviews() {
 
 function syncPowerHud() {
   const progress = Math.round(engine.powerProgress);
-  const ready = engine.powerProgress >= POWER_MAX;
   const hasTarget = engine.powerTargetColor > 0 && !engine.powerClearActive;
   const armed = engine.powerQueued && hasTarget;
   const targetText = hasTarget
@@ -415,16 +418,26 @@ function syncPowerHud() {
       ? 'READY!'
       : `MATCH ${powerColorLabel(engine.powerTargetColor)}`
     : `${progress}%`;
+
+  hudEffects.sync(
+    engine.powerProgress,
+    engine.powerTargetColor || engine.lastPowerTargetColor || 1,
+  );
+  // ARIA always reflects the engine. The block fills are a cosmetic, ordered
+  // presentation of the same charge snapshots and may arrive a moment later.
+  const visualReady = hudEffects.progress >= POWER_MAX;
   if (progress !== lastPowerDisplayed || targetText !== ui.powerVal.textContent) {
     lastPowerDisplayed = progress;
-    ui.powerFill.style.width = `${progress}%`;
     ui.powerVal.textContent = targetText;
     ui.powerTrack.setAttribute('aria-valuenow', String(progress));
   }
   ui.powerVal.classList.toggle('is-target', hasTarget);
-  ui.powerMeter.classList.toggle('is-ready', ready);
+  ui.powerMeter.classList.toggle('is-ready', visualReady);
   ui.powerMeter.classList.toggle('is-armed', hasTarget);
-  ui.powerMeter.classList.toggle('is-match-complete', armed && engine.powerMatchComplete);
+  ui.powerMeter.classList.toggle(
+    'is-match-complete',
+    armed && engine.powerMatchComplete && visualReady,
+  );
   ui.powerTrack.setAttribute(
     'aria-valuetext',
     hasTarget
@@ -509,6 +522,7 @@ function startNewGame() {
   rolledScore = 0;
   lastRenderedScore = -1;
   engine.reset();
+  hudEffects.reset(0, engine.powerTargetColor);
   gameState = 'playing';
   setOverlays({});
   ui.wellFrame.classList.remove('is-danger', 'is-clearing');

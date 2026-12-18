@@ -820,9 +820,11 @@ export class SandEngine {
       }
     }
 
+    let impactX = GRID_W / 2;
+    let impactY = GRID_H - 2;
     if (blockCount > 0) {
-      const impactX = cxSum / blockCount;
-      const impactY = Math.min(GRID_H - 2, Math.max(2, cySum / blockCount));
+      impactX = cxSum / blockCount;
+      impactY = Math.min(GRID_H - 2, Math.max(2, cySum / blockCount));
       this.impactWaves.push({
         x: impactX,
         y: impactY,
@@ -881,7 +883,12 @@ export class SandEngine {
       this.powerTargetColor === piece.color;
     const powerMatch = this.powerQueued && !this.powerMatchComplete && powerColorMatch;
     if (powerColorMatch) {
-      this._addPowerCharge(POWER_MATCH_CHARGE);
+      this._addPowerCharge(POWER_MATCH_CHARGE, {
+        source: 'match',
+        color: piece.color,
+        x: impactX,
+        y: impactY,
+      });
     }
     if (powerMatch) this._completePowerMatch();
 
@@ -1096,7 +1103,12 @@ export class SandEngine {
       this.flashOverlay = Math.min(0.42, 0.14 + this.chain * 0.08);
       this.callbacks.onChainChange?.(this.chain, this.chainDropsLeft);
       this.callbacks.onClearStart?.(this.chain, totalMatched, this.chain);
-      this._addPowerCharge(POWER_CLEAR_CHARGE);
+      this._addPowerCharge(POWER_CLEAR_CHARGE, {
+        source: 'bridge',
+        color: dominantColor,
+        x: this.clearCentroidX,
+        y: this.clearCentroidY,
+      });
       return true;
     }
 
@@ -1145,16 +1157,38 @@ export class SandEngine {
     return true;
   }
 
-  _addPowerCharge(amount) {
-    if (this.gameOver || this.powerClearActive || amount <= 0) return;
+  _addPowerCharge(amount, meta = {}) {
+    if (this.gameOver || this.powerClearActive || amount <= 0) return null;
     if (!this.powerTargetColor) this._selectPowerTarget();
-    const wasReady = this.powerProgress >= POWER_MAX;
+    const previousProgress = this.powerProgress;
+    const wasReady = previousProgress >= POWER_MAX;
     this.powerProgress = Math.min(POWER_MAX, this.powerProgress + amount);
+    const appliedAmount = this.powerProgress - previousProgress;
     if (!wasReady && this.powerProgress >= POWER_MAX) {
       this.powerQueued = true;
       this._ensurePowerTargetAvailable();
       this.callbacks.onPowerReady?.(this.powerTargetColor);
     }
+
+    // Charge events are snapshots, not a second power state. The HUD uses them
+    // for cosmetic flights and pulses; the engine remains the source of truth.
+    const event = {
+      source: meta.source || 'other',
+      color: meta.color || this.powerTargetColor || 1,
+      x: Number.isFinite(meta.x) ? meta.x : GRID_W / 2,
+      y: Number.isFinite(meta.y) ? meta.y : GRID_H / 2,
+      amount: appliedAmount,
+      requestedAmount: amount,
+      previousProgress,
+      progress: this.powerProgress,
+      ready: this.powerQueued,
+    };
+    // A target match at 100% still gets its arrival pulse, even though no
+    // additional power can be applied.
+    if (appliedAmount > 0 || event.source === 'match') {
+      this.callbacks.onPowerCharge?.(event);
+    }
+    return event;
   }
 
   _startPowerClear() {
@@ -1205,6 +1239,7 @@ export class SandEngine {
     this.powerMatchComplete = false;
     this.powerClearActive = false;
     this.clearKind = null;
+    this.callbacks.onPowerReset?.();
     this.powerClears += 1;
     this.grainsCleared += removed;
     this.score += POWER_CLEAR_BONUS;
