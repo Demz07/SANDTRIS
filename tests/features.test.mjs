@@ -11,7 +11,7 @@ import {
   POWER_MAX,
   SandEngine,
 } from '../src/sandEngine.js';
-import { calculatePlayfieldSize } from '../src/layout.js';
+import { calculateFittedFontSize, calculatePlayfieldSize } from '../src/layout.js';
 
 const spec = (piece) => ({
   shapeKey: piece.shapeKey,
@@ -466,4 +466,24 @@ test('playfield sizing respects tiny viewports and the mobile scale', () => {
   });
   assert.equal(noSpace.width, 0);
   assert.equal(noSpace.height, 0);
+});
+
+test('HUD number fitting rounds down without enlarging text', () => {
+  assert.equal(
+    calculateFittedFontSize({ fontSize: 10, availableWidth: 65, textWidth: 90 }),
+    7,
+  );
+  assert.equal(
+    calculateFittedFontSize({ fontSize: 10, availableWidth: 90, textWidth: 90 }),
+    10,
+  );
+  assert.equal(
+    calculateFittedFontSize({
+      fontSize: 8,
+      availableWidth: 20,
+      textWidth: 80,
+      minFontSize: 3,
+    }),
+    3,
+  );
 });

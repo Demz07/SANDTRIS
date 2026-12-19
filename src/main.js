@@ -10,7 +10,7 @@ import {
   startProceduralLogo,
 } from './pixelUI.js';
 import { renderMiniPiece, SandRenderer } from './renderer.js';
-import { calculatePlayfieldSize } from './layout.js';
+import { calculateFittedFontSize, calculatePlayfieldSize } from './layout.js';
 import { HudEffects } from './hudEffects.js';
 import { SAND_COLORS } from './palette.js';
 import { GRID_H, GRID_W, POWER_MAX, SandEngine } from './sandEngine.js';
@@ -250,9 +250,8 @@ const engine = new SandEngine({
   },
   onPowerCharge: (event) => hudEffects?.charge(event),
   onPowerReset: () => hudEffects?.reset(),
-  onPowerReady: (color) => {
-    const colorInfo = SAND_COLORS[color];
-    showSpecialBanner(colorInfo ? `MATCH ${colorInfo.name.toUpperCase()}!` : 'POWER LOCKED!', 'is-amethyst');
+  onPowerReady: () => {
+    showSpecialBanner('POWER TARGET SET!', 'is-amethyst');
     setTimeout(syncPreviews, 0);
   },
   onPowerMatch: () => {
@@ -340,6 +339,48 @@ function powerColorLabel(color) {
   return SAND_COLORS[color]?.name.toUpperCase() || 'COLOR';
 }
 
+let hudMeasureContext;
+
+function measureHudText(element, fontSize) {
+  if (!hudMeasureContext) {
+    hudMeasureContext = document.createElement('canvas').getContext('2d');
+  }
+  if (!hudMeasureContext) return 0;
+  const styles = getComputedStyle(element);
+  hudMeasureContext.font = `${styles.fontStyle} ${styles.fontWeight} ${fontSize}px ${styles.fontFamily}`;
+  return hudMeasureContext.measureText(element.textContent || '').width;
+}
+
+function fitHudNumber(element) {
+  if (!element) return;
+  // Reset first so a shorter score or a wider viewport can grow again.
+  element.style.fontSize = '';
+  const fontSize = parseFloat(getComputedStyle(element).fontSize);
+  // Include the existing two-pixel text shadow in the safety margin.
+  const availableWidth = element.getBoundingClientRect().width - 2;
+  if (!Number.isFinite(fontSize) || availableWidth <= 0) return;
+
+  let nextSize = fontSize;
+  for (let attempt = 0; attempt < 6; attempt += 1) {
+    const textWidth = measureHudText(element, nextSize);
+    if (textWidth <= availableWidth || nextSize <= 1) break;
+    const fitted = calculateFittedFontSize({
+      fontSize: nextSize,
+      availableWidth,
+      textWidth,
+    });
+    if (fitted === nextSize) break;
+    nextSize = fitted;
+    element.style.fontSize = `${nextSize}px`;
+  }
+}
+
+function fitHudNumbers() {
+  fitHudNumber(ui.scoreVal);
+  fitHudNumber(ui.bestVal);
+  if (ui.powerVal.classList.contains('is-target')) fitHudNumber(ui.powerVal);
+}
+
 function refreshIdleBanner() {
   const chainActive = gameState === 'playing' && engine.chain >= 1 && engine.chainDropsLeft > 0;
   const hintActive = gameState === 'playing' && engine.nearBridgeColor > 0;
@@ -349,10 +390,8 @@ function refreshIdleBanner() {
   let isHot = false;
   let isAmethyst = false;
 
-  if (powerTargetActive) {
-    text = engine.powerMatchComplete
-      ? 'POWER CLEAR READY!'
-      : `MATCH ${powerColorLabel(engine.powerTargetColor)}`;
+  if (powerTargetActive && engine.powerMatchComplete) {
+    text = 'POWER CLEAR READY!';
     isAmethyst = true;
   } else if (chainActive) {
     const pips = '*'.repeat(engine.chainDropsLeft) + '.'.repeat(Math.max(0, 3 - engine.chainDropsLeft));
@@ -455,6 +494,8 @@ function syncPowerHud() {
         ? `Match ${powerColorLabel(engine.powerTargetColor)} on a matching pile to activate the target-color clear after the sand settles`
         : `Match ${powerColorLabel(engine.powerTargetColor)} on a matching pile to charge the power meter`
     : 'Charge with matching landings and wall-to-wall bridge clears';
+  // Fit after the armed/ready classes have settled the header's flex layout.
+  if (hasTarget) fitHudNumber(ui.powerVal);
 }
 
 function syncHud(dt = 0.016) {
@@ -480,10 +521,12 @@ function syncHud(dt = 0.016) {
   if (rolledScore !== lastRenderedScore) {
     lastRenderedScore = rolledScore;
     ui.scoreVal.textContent = rolledScore.toLocaleString();
+    fitHudNumber(ui.scoreVal);
   }
   if (bestScore !== lastDisplayedBest) {
     lastDisplayedBest = bestScore;
     ui.bestVal.textContent = bestScore.toLocaleString();
+    fitHudNumber(ui.bestVal);
   }
   if (engine.level !== lastDisplayedLevel) {
     lastDisplayedLevel = engine.level;
@@ -622,6 +665,7 @@ function resizePlayfield() {
 
   ui.gameCanvas.style.width = `${size.width}px`;
   ui.gameCanvas.style.height = `${size.height}px`;
+  fitHudNumbers();
 }
 
 ui.btnStart.addEventListener('click', startNewGame);
@@ -678,6 +722,10 @@ syncPreviews();
 syncPowerHud();
 refreshIdleBanner();
 resizePlayfield();
+// The pixel font may arrive after the first layout pass. Re-fit once it is
+// ready so the fallback font cannot leave an overflowing score behind.
+document.fonts?.ready?.then(fitHudNumbers);
+document.fonts?.addEventListener?.('loadingdone', fitHudNumbers);
 
 let introCompleted = false;
 
