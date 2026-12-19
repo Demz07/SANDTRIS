@@ -291,6 +291,14 @@ canvas {
   position: relative;
 }
 
+/* Let the number shrink inside its flex slot instead of spilling over the
+   panel border. The score is right-aligned as it was before the fit logic. */
+.score-anchor #score-val {
+  flex: 1 1 auto;
+  min-width: 0;
+  text-align: right;
+}
+
 .score-floats {
   position: absolute;
   right: 0;
@@ -345,6 +353,20 @@ canvas {
   flex-direction: column;
   align-items: flex-start;
   gap: 2px;
+  min-width: 0;
+}
+
+/* BEST gets an intrinsic width when there is room, but can shrink beside LVL
+   on a phone. Its number fills that box so the fitter measures the real space. */
+.stat-sub .stat-pill:first-child {
+  flex: 0 1 auto;
+  width: max-content;
+  max-width: 100%;
+}
+
+.stat-sub .stat-pill:first-child .stat-num {
+  display: block;
+  width: 100%;
   min-width: 0;
 }
 
@@ -516,10 +538,13 @@ canvas {
 }
 
 .power-val.is-target {
+  flex: 1 1 auto;
+  min-width: 0;
   max-width: 100%;
   overflow: hidden;
   color: var(--cobalt);
   font-size: clamp(5.5px, 1.6vw, 6px);
+  text-align: right;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -1096,6 +1121,56 @@ canvas {
   height: 12px;
   background: transparent;
   border: none;
+}
+
+/* On very narrow phones, keep SCORE and BEST readable by giving their numbers
+   a full-width line. LVL moves beside the BEST label instead of taking space
+   from the number itself; the panel keeps the same overall number of rows. */
+@media (max-width: 359px) {
+  .score-anchor {
+    display: block;
+    padding-top: 7px;
+  }
+
+  .score-anchor .stat-key {
+    position: absolute;
+    top: 0;
+    left: 0;
+  }
+
+  .score-anchor #score-val {
+    display: block;
+    flex: none;
+    width: 100%;
+    text-align: left;
+  }
+
+  .score-anchor .score-floats {
+    top: 7px;
+  }
+
+  .stat-sub {
+    display: block;
+    position: relative;
+  }
+
+  .stat-sub .stat-pill:first-child {
+    width: 100%;
+  }
+
+  .stat-sub .stat-pill:last-child {
+    position: absolute;
+    top: 0;
+    right: 0;
+    flex-direction: row;
+    align-items: baseline;
+    gap: 2px;
+  }
+
+  .stat-sub .stat-pill:last-child .stat-num {
+    display: inline-block;
+    width: auto;
+  }
 }
 
 @media (max-width: 390px) {

@@ -35,7 +35,7 @@ async function openGame(
     // Test-only instrumentation; production source is not changed.
     await page.route('**/src/main.js', async (route) => {
       const response = await route.fetch();
-      const body = `${await response.text()}\nwindow.__sandtrisEngine = engine;\nwindow.__sandtrisHud = hudEffects;\nwindow.__sandtrisGrid = { width: GRID_W, height: GRID_H };\n`;
+      const body = `${await response.text()}\nwindow.__sandtrisEngine = engine;\nwindow.__sandtrisHud = hudEffects;\nwindow.__sandtrisHudSync = { syncHud, refreshIdleBanner, syncPowerHud };\nwindow.__sandtrisGrid = { width: GRID_W, height: GRID_H };\n`;
       await route.fulfill({ response, body });
     });
   }
@@ -98,6 +98,87 @@ async function checkPortrait(browser) {
   assert.ok(narrowPlay.y >= narrowCanvas.y && narrowPlay.bottom <= narrowCanvas.bottom);
   assert.deepEqual(narrow.errors, []);
   await narrow.page.close();
+}
+
+async function checkHudScoreFit(browser) {
+  for (const width of [320, 360, 390]) {
+    const { page, errors } = await openGame(browser, { width, height: 812 }, { touch: true });
+    const result = await page.evaluate(async () => {
+      await document.fonts.ready;
+      document.querySelector('#score-val').textContent = '2,540,982';
+      document.querySelector('#best-val').textContent = '2,540,982';
+      window.dispatchEvent(new Event('resize'));
+      const measure = (selector) => {
+        const element = document.querySelector(selector);
+        const box = element.getBoundingClientRect();
+        const range = document.createRange();
+        range.selectNodeContents(element);
+        const text = range.getBoundingClientRect();
+        return {
+          text: element.textContent,
+          clientWidth: element.clientWidth,
+          scrollWidth: element.scrollWidth,
+          left: text.left,
+          right: text.right,
+          boxLeft: box.left,
+          boxRight: box.right,
+        };
+      };
+      return {
+        score: measure('#score-val'),
+        best: measure('#best-val'),
+        documentWidth: document.documentElement.scrollWidth,
+        viewportWidth: innerWidth,
+      };
+    });
+    for (const value of [result.score, result.best]) {
+      assert.equal(value.text, '2,540,982');
+      assert.ok(
+        value.scrollWidth <= value.clientWidth + 1,
+        `${width}px HUD number must fit its box: ${JSON.stringify(value)}`,
+      );
+      assert.ok(value.left >= value.boxLeft - 1, `${width}px number starts inside its box`);
+      assert.ok(value.right <= value.boxRight + 1, `${width}px number ends inside its box`);
+    }
+    assert.equal(result.documentWidth, result.viewportWidth);
+    assert.deepEqual(errors, []);
+    await page.close();
+  }
+}
+
+async function checkSingleMatchInstruction(browser) {
+  const { page, errors } = await openGame(
+    browser,
+    { width: 360, height: 812 },
+    { touch: true, instrumentEngine: true },
+  );
+  await page.click('#btn-start');
+  const result = await page.evaluate(() => {
+    const engine = window.__sandtrisEngine;
+    engine.powerTargetColor = 4;
+    engine.powerMatchComplete = false;
+    engine.powerClearActive = false;
+    engine.powerQueued = true;
+    window.__sandtrisHudSync.syncHud(0.016);
+    const initial = {
+      combo: document.querySelector('#combo-badge').textContent,
+      power: document.querySelector('#power-val').textContent,
+    };
+    engine.callbacks.onPowerReady?.(4);
+    return {
+      ...initial,
+      readyCombo: document.querySelector('#combo-badge').textContent,
+    };
+  });
+  assert.equal(result.power, 'MATCH COBALT');
+  assert.ok(!result.combo.includes('MATCH'), 'combo strip must not repeat MATCH COBALT');
+  assert.equal(result.readyCombo, 'POWER TARGET SET!');
+  assert.equal(
+    `${result.combo} ${result.power} ${result.readyCombo}`.match(/MATCH COBALT/g)?.length || 0,
+    1,
+  );
+  assert.deepEqual(errors, []);
+  await page.close();
 }
 
 async function checkLandscape(browser) {
@@ -700,6 +781,8 @@ async function checkReducedMotionPowerBlock(browser) {
   });
   try {
     await checkPortrait(browser);
+    await checkHudScoreFit(browser);
+    await checkSingleMatchInstruction(browser);
     await checkCompactOverlays(browser, { width: 320, height: 568 }, true);
     await checkCompactOverlays(browser, { width: 800, height: 400 }, false);
     await checkCompactOverlays(browser, { width: 1024, height: 500 }, false);
